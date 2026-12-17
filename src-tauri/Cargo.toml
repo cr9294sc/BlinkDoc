@@ -1,0 +1,28 @@
+[package]
+name = "blinkdoc"
+version = "0.1.0"
+description = "BlinkDoc — Fast native desktop text, code, and document viewer/editor"
+authors = ["cr9294sc"]
+edition = "2021"
+
+[[bin]]
+name = "BlinkDoc"
+path = "src/main.rs"
+
+[lib]
+# The `_lib` suffix keeps the library crate name distinct from the `BlinkDoc` binary target on Windows.
+name = "blinkdoc_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+tauri-plugin-dialog = "2.7.1"
+tauri-plugin-single-instance = "2"
+csv = "1.4"
+calamine = "0.40"
+tempfile = "3"
+

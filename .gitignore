@@ -1,0 +1,13 @@
+.DS_Store
+Thumbs.db
+node_modules/
+/build
+/.svelte-kit
+/package
+dist/
+target/
+.env
+.env.*
+!.env.example
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
