@@ -28,6 +28,8 @@ pub fn open_document_window(
     )
     .title("BlinkDoc")
     .inner_size(1000.0, 700.0)
+    .decorations(false)
+    .shadow(true)
     .resizable(true);
 
     #[cfg(target_os = "windows")]

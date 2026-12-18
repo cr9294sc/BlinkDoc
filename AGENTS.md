@@ -13,15 +13,16 @@ src/
 ├── app.html             # App HTML shell
 ├── app.d.ts             # Global ambient TypeScript declarations
 ├── routes/              # Page entrypoints (+layout.ts, +page.svelte)
-├── shell/               # App shell chrome (TitleBar, TabBar, StatusBar, ViewerHost, modals, theme.css)
-├── viewers/             # Format-specific viewers/editors (csv, excel, markdown, pdf, text, word, extras, shared)
-└── lib/                 # Shared services, state, i18n, viewer registry, types ($lib/*)
+├── shell/               # Frameless workbench chrome (WorkbenchTitleBar, WindowResizeHandles, Sidebar, FileTree, OutlinePane, CommandPalette, StatusBar, ViewerHost, modals, theme.css)
+├── viewers/             # Format-specific direct editors/viewers (csv, excel, markdown, pdf, text, word, shared/ContextToolbar)
+└── lib/                 # Shared services (ipc, shortcuts, handoff), state (tabs, workspace, preferences), i18n, viewer registry, types ($lib/*)
 src-tauri/
-└── src/                 # Rust backend: commands/, io/, parsers/, window/, error.rs, lib.rs, main.rs
+└── src/                 # Rust backend: commands/ (fs, tabular, workspace, shell, window), io/, parsers/ (csv_engine, excel_engine, docx_patcher), window/, error.rs, lib.rs
 ```
 
-### Layering Rules
-- **Rust backend (`src-tauri/src/`)**: File I/O, path validation, OS/window integration, and heavy parsing or compute. Validate all untrusted paths (absolute path checks, existence, file type, size limits) before disk access. Write critical disk files via temp file + atomic rename.
+### Layering & Workbench Conventions
+- **Rust backend (`src-tauri/src/`)**: File I/O, path validation, single-layer/bounded directory browsing, OS/window integration, and lossless in-place Office patching (`umya-spreadsheet` for `.xlsx`/`.xlsm`, `zip` + `quick-xml` for `.docx`). Validate all untrusted paths before disk access and write critical files via temp file + atomic rename.
+- **Frontend (`src/`)**: Direct-edit workbench orchestration (`WorkbenchTitleBar` 36px frameless chrome, `Sidebar` with sibling-folder auto-open and Outline pane, `CommandPalette` via native `<dialog>`, 5-tab lightweight LRU keep-alive in `ViewerHost`, and external default-app handoff auto-exit). Keep shared pure logic in `src/lib/`.
 - **Frontend (`src/`)**: Reactive UI state, CodeMirror/viewer orchestration, and presentation. Keep components focused; extract shared pure logic into `src/lib/` (`_helper.ts` for directory-private helpers).
 - **External Inputs**: Validate untrusted inputs (`localStorage` payloads, IPC return values, opened file contents, HTML/SVG strings via `DOMPurify`) at boundaries before rendering or mutating state.
 
@@ -32,7 +33,7 @@ src-tauri/
 Arbitrary, cryptic, or generic naming is prohibited. Every identifier must read like clear domain prose.
 
 1. **Domain Vocabulary & Banned Names**
-   - Use exact business terms (`activeTab`, `recentFilePaths`, `exportHtml`, `cursorPosition`, `lineEnding`).
+   - Use exact business terms (`activeTab`, `outlineHeadings`, `exportHtml`, `cursorPosition`, `lineEnding`).
    - **Never use vague placeholders**: `data`, `info`, `tmp`, `obj`, `item`, `val`, `res`, `utils`, `manager`, `helper`, `handleStuff`.
    - Use **one word per concept** across the entire codebase (e.g., always `tab`, never mixing `tab`/`pane`/`sheet` for the same entity).
 2. **Verb Lexicon**

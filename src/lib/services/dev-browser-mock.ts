@@ -7,6 +7,7 @@ import type {
   FileProbe,
   TabularPage,
   TextWindow,
+  WorkspaceFileEntry,
   XlsxCellEdit,
 } from '$lib/types/document';
 
@@ -210,10 +211,37 @@ async function createSeedMockWorkspace(): Promise<{
       {
         content: [
           'pub fn run() {',
-          '    println!("BlinkDoc Phase 3 — Code View Has Zero Top Toolbar");',
+          '    println!("BlinkDoc Phase 4 — Frameless Workbench");',
           '}',
           '',
         ].join('\n'),
+        isReadOnly: false,
+        isLargeText: false,
+        modifiedMs: initialMtime,
+      },
+    ],
+    [
+      `${MOCK_WORKSPACE_ROOT}/src-tauri/src/main.rs`,
+      {
+        content: 'fn main() {\n    blinkdoc_lib::run();\n}\n',
+        isReadOnly: false,
+        isLargeText: false,
+        modifiedMs: initialMtime,
+      },
+    ],
+    [
+      `${MOCK_WORKSPACE_ROOT}/src-tauri/src/commands.rs`,
+      {
+        content: '// Command registry notes\npub const VERSION: &str = "0.1.0";\n',
+        isReadOnly: false,
+        isLargeText: false,
+        modifiedMs: initialMtime,
+      },
+    ],
+    [
+      `${MOCK_WORKSPACE_ROOT}/src-tauri/src/notes.md`,
+      {
+        content: '# Native Window Notes\n\n- Frameless 36px merged titlebar\n- Sibling folder auto-open\n',
         isReadOnly: false,
         isLargeText: false,
         modifiedMs: initialMtime,
@@ -488,6 +516,29 @@ export async function installDevBrowserMockIfNeeded(options: {
         throw JSON.stringify({ code: 'NOT_FOUND', message: `Directory not found: ${dirPath}` });
       }
       return buildDirectoryEntries(dirPath, mockFiles, mockDirectories);
+    }
+
+    if (command === 'scan_workspace_files') {
+      const rootDir = String(payload.rootPath ?? '');
+      if (!mockDirectories.has(rootDir)) {
+        throw JSON.stringify({ code: 'NOT_FOUND', message: `Directory not found: ${rootDir}` });
+      }
+      const prefix = `${rootDir.replace(/\/+$/, '')}/`;
+      const results: WorkspaceFileEntry[] = [];
+      for (const filePath of mockFiles.keys()) {
+        if (!filePath.startsWith(prefix)) continue;
+        const relativePath = filePath.slice(prefix.length);
+        const segments = relativePath.split('/');
+        if (segments.some((seg) => NOISE_DIR_NAMES.has(seg) || seg === '.git')) continue;
+        results.push({
+          name: getFileName(filePath),
+          relativePath,
+          fullPath: filePath,
+          ext: getFileExtension(filePath),
+        });
+      }
+      results.sort((left, right) => left.relativePath.localeCompare(right.relativePath));
+      return results;
     }
 
     if (command === 'is_directory') {
@@ -773,9 +824,9 @@ export async function installDevBrowserMockIfNeeded(options: {
         'readonly.log',
         'huge.log',
         'theme.css',
-        'TabBar.svelte',
+        'WorkbenchTitleBar.svelte',
         'StatusBar.svelte',
-        'TitleBar.svelte',
+        'CommandPalette.svelte',
         'ViewerHost.svelte',
         'ipc.ts',
         'shortcuts.ts',
@@ -821,7 +872,9 @@ export async function installDevBrowserMockIfNeeded(options: {
   const stressParam = searchParams.get('mockStress');
   const requestedStressCount = stressParam ? Number.parseInt(stressParam, 10) : 0;
 
-  if (searchParams.get('mockPhase3') === '1') {
+  if (searchParams.get('mockPhase4') === '1') {
+    await options.onOpenDocument(`${MOCK_WORKSPACE_ROOT}/src-tauri/src/lib.rs`);
+  } else if (searchParams.get('mockPhase3') === '1') {
     await options.onOpenWorkspace?.(MOCK_WORKSPACE_ROOT);
     await options.onOpenDocument(`${MOCK_WORKSPACE_ROOT}/src-tauri/src/lib.rs`);
     await options.onOpenDocument(`${MOCK_WORKSPACE_ROOT}/README.md`);

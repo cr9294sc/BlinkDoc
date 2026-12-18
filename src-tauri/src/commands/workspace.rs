@@ -2,9 +2,12 @@ use crate::error::{AppError, ErrorCode};
 use crate::io::{validate_entry_name, validate_existing_directory, validate_existing_path};
 use serde::Serialize;
 use std::cmp::Ordering;
+use std::collections::VecDeque;
 use std::fs::OpenOptions;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
+const MAX_WORKSPACE_SCAN_DEPTH: usize = 6;
+const MAX_WORKSPACE_SCAN_FILES: usize = 2_000;
 const FILTERED_SYSTEM_ENTRIES: &[&str] = &[".git", ".DS_Store", "Thumbs.db", "desktop.ini"];
 const NOISE_DIRECTORY_NAMES: &[&str] = &[
     "node_modules",
@@ -27,9 +30,23 @@ pub struct DirectoryEntry {
     pub is_noise: bool,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceFileEntry {
+    pub name: String,
+    pub relative_path: String,
+    pub full_path: String,
+    pub ext: String,
+}
+
 #[tauri::command]
 pub async fn read_dir_entries(path: String) -> Result<Vec<DirectoryEntry>, AppError> {
     run_workspace_blocking(move || read_single_directory(&path)).await
+}
+
+#[tauri::command]
+pub async fn scan_workspace_files(root_path: String) -> Result<Vec<WorkspaceFileEntry>, AppError> {
+    run_workspace_blocking(move || scan_workspace_tree(&root_path)).await
 }
 
 #[tauri::command]
@@ -96,6 +113,80 @@ pub(crate) fn read_single_directory(raw_path: &str) -> Result<Vec<DirectoryEntry
     });
 
     Ok(entries)
+}
+
+pub(crate) fn scan_workspace_tree(raw_root: &str) -> Result<Vec<WorkspaceFileEntry>, AppError> {
+    let valid_root = validate_existing_directory(raw_root)?;
+    let mut queue: VecDeque<(PathBuf, usize)> = VecDeque::new();
+    queue.push_back((valid_root.clone(), 0));
+
+    let mut files: Vec<WorkspaceFileEntry> = Vec::new();
+
+    while let Some((current_dir, depth)) = queue.pop_front() {
+        if files.len() >= MAX_WORKSPACE_SCAN_FILES {
+            break;
+        }
+        let Ok(dir_reader) = std::fs::read_dir(&current_dir) else {
+            continue;
+        };
+
+        for entry_result in dir_reader {
+            if files.len() >= MAX_WORKSPACE_SCAN_FILES {
+                break;
+            }
+            let Ok(dir_entry) = entry_result else {
+                continue;
+            };
+            let Ok(file_type) = dir_entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+
+            let entry_name = dir_entry.file_name().to_string_lossy().into_owned();
+            if FILTERED_SYSTEM_ENTRIES.contains(&entry_name.as_str()) {
+                continue;
+            }
+
+            let entry_path = dir_entry.path();
+            if file_type.is_dir() {
+                if NOISE_DIRECTORY_NAMES.contains(&entry_name.as_str()) {
+                    continue;
+                }
+                if depth + 1 < MAX_WORKSPACE_SCAN_DEPTH {
+                    queue.push_back((entry_path, depth + 1));
+                }
+                continue;
+            }
+
+            if !file_type.is_file() {
+                continue;
+            }
+
+            let relative_path = entry_path
+                .strip_prefix(&valid_root)
+                .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+                .unwrap_or_else(|_| entry_name.clone());
+            let ext = entry_path
+                .extension()
+                .and_then(|value| value.to_str())
+                .map(|value| value.to_ascii_lowercase())
+                .unwrap_or_default();
+
+            files.push(WorkspaceFileEntry {
+                name: entry_name,
+                relative_path,
+                full_path: entry_path.to_string_lossy().into_owned(),
+                ext,
+            });
+        }
+    }
+
+    files.sort_by(|left, right| {
+        compare_natural_case_insensitive(&left.relative_path, &right.relative_path)
+    });
+    Ok(files)
 }
 
 fn create_single_file(raw_parent_dir: &str, raw_file_name: &str) -> Result<DirectoryEntry, AppError> {
@@ -316,5 +407,35 @@ mod tests {
 
         let relative_err = read_single_directory("relative/dir").expect_err("relative path");
         assert_eq!(relative_err.code, ErrorCode::InvalidPath);
+    }
+
+    #[test]
+    fn scans_workspace_files_with_noise_skip_and_depth_cap() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(dir.path().join("src/shell")).expect("src/shell");
+        std::fs::create_dir_all(dir.path().join("node_modules/pkg")).expect("node_modules");
+        std::fs::create_dir_all(dir.path().join(".git/objects")).expect("git");
+        std::fs::create_dir_all(dir.path().join("d1/d2/d3/d4/d5/d6/d7")).expect("deep dirs");
+
+        std::fs::write(dir.path().join("README.md"), "# Hi").expect("readme");
+        std::fs::write(dir.path().join("src/shell/Title.svelte"), "<div/>").expect("svelte");
+        std::fs::write(dir.path().join("node_modules/pkg/index.js"), "ignored").expect("nm");
+        std::fs::write(dir.path().join(".git/config"), "ignored").expect("git config");
+        std::fs::write(dir.path().join("d1/d2/d3/d4/d5/within_cap.txt"), "ok").expect("cap ok");
+        std::fs::write(dir.path().join("d1/d2/d3/d4/d5/d6/d7/too_deep.txt"), "no").expect("too deep");
+
+        let scanned =
+            scan_workspace_tree(dir.path().to_str().expect("utf8")).expect("scan workspace");
+        let relative_paths: Vec<&str> = scanned
+            .iter()
+            .map(|entry| entry.relative_path.as_str())
+            .collect();
+
+        assert!(relative_paths.contains(&"README.md"));
+        assert!(relative_paths.contains(&"src/shell/Title.svelte"));
+        assert!(relative_paths.contains(&"d1/d2/d3/d4/d5/within_cap.txt"));
+        assert!(!relative_paths.iter().any(|path| path.contains("node_modules")));
+        assert!(!relative_paths.iter().any(|path| path.contains(".git")));
+        assert!(!relative_paths.iter().any(|path| path.contains("too_deep.txt")));
     }
 }

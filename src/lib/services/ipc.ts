@@ -9,6 +9,7 @@ import type {
   FileProbe,
   TabularPage,
   TextWindow,
+  WorkspaceFileEntry,
   XlsxCellEdit,
 } from '$lib/types/document';
 
@@ -215,6 +216,10 @@ export async function openWithDefaultApp(filePath: string): Promise<void> {
 
 export async function queryDirectoryEntries(directoryPath: string): Promise<DirectoryEntry[]> {
   return invokeChecked<DirectoryEntry[]>('read_dir_entries', { path: directoryPath });
+}
+
+export async function scanWorkspaceFiles(rootPath: string): Promise<WorkspaceFileEntry[]> {
+  return invokeChecked<WorkspaceFileEntry[]>('scan_workspace_files', { rootPath });
 }
 
 export async function queryIsDirectory(targetPath: string): Promise<boolean> {

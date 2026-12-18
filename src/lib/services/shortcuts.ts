@@ -8,7 +8,8 @@ export interface ShortcutActions {
   onFind: () => void;
   onGotoLine: () => void;
   onOpenExport: () => void;
-  onOpenRecents: () => void;
+  onOpenFilePalette: () => void;
+  onOpenCommandPalette: () => void;
   onToggleSidebar: () => void;
   onToggleWordWrap: () => void;
   onToggleInvisibles: () => void;
@@ -20,6 +21,16 @@ export function createShortcutHandler(actions: ShortcutActions): (event: Keyboar
     const key = event.key.toLowerCase();
     const isPrimaryMod = event.ctrlKey || event.metaKey;
 
+    if (isPrimaryMod && event.shiftKey && key === 'p') {
+      event.preventDefault();
+      actions.onOpenCommandPalette();
+      return;
+    }
+    if (isPrimaryMod && key === 'p') {
+      event.preventDefault();
+      actions.onOpenFilePalette();
+      return;
+    }
     if (isPrimaryMod && event.shiftKey && key === 'n') {
       event.preventDefault();
       actions.onNewWindow();
@@ -68,11 +79,6 @@ export function createShortcutHandler(actions: ShortcutActions): (event: Keyboar
     if (isPrimaryMod && key === 'b') {
       event.preventDefault();
       actions.onToggleSidebar();
-      return;
-    }
-    if (isPrimaryMod && key === 'r') {
-      event.preventDefault();
-      actions.onOpenRecents();
       return;
     }
     if (event.altKey && key === 'z') {

@@ -7,9 +7,9 @@
   import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
+  import { handoffToDefaultAppAndClose } from '$lib/services/handoff';
   import {
     DocumentIpcError,
-    openWithDefaultApp,
     patchXlsxCells,
     queryExcelPage,
     queryExcelSheets,
@@ -290,7 +290,7 @@
           <span class="toolbar-divider" aria-hidden="true"></span>
           <button
             class="toolbar-pill"
-            onclick={() => tab.filePath && void openWithDefaultApp(tab.filePath)}
+            onclick={() => tab.filePath && void handoffToDefaultAppAndClose(tab.filePath)}
             title={t('open_default_app')}
           >
             <ExternalLink size={13} strokeWidth={ICON_STROKE} />

@@ -12,7 +12,7 @@
   import Share from '@lucide/svelte/icons/share';
   import Table2 from '@lucide/svelte/icons/table-2';
   import { t } from '$lib/i18n/index.svelte';
-  import { setActiveOutlineHeadings } from '$lib/state/tabs.svelte';
+  import { setTabOutlineHeadings } from '$lib/state/tabs.svelte';
   import type { OutlineHeading } from '$lib/types/document';
   import type { ViewerProps } from '$lib/types/viewer';
   import ContextToolbar from '../shared/ContextToolbar.svelte';
@@ -169,13 +169,14 @@
     const currentText = tab.content;
     const mode = effectiveMode;
     const extractedHeadings = extractMarkdownHeadings(currentText);
-    setActiveOutlineHeadings(extractedHeadings);
+    setTabOutlineHeadings(tab.id, extractedHeadings);
 
     if (mode !== 'preview') {
       untrack(() => ensureEditorLoaded());
     }
     if (mode !== 'source') {
-      if (!renderedHtml) {
+      const hasPreviewHtml = untrack(() => Boolean(renderedHtml));
+      if (!hasPreviewHtml) {
         untrack(() => renderMarkdown(currentText));
       } else {
         untrack(() => schedulePreviewRender(currentText));

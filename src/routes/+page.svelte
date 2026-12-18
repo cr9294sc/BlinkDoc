@@ -1,13 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { t } from '$lib/i18n/index.svelte';
+  import { getLocale, t } from '$lib/i18n/index.svelte';
   import { copyPlainText, escapeHtml, printHtmlDocument } from '$lib/services/export';
+  import { handoffToDefaultAppAndClose } from '$lib/services/handoff';
   import { openDocumentWindow, queryIsDirectory } from '$lib/services/ipc';
   import { createShortcutHandler } from '$lib/services/shortcuts';
   import { mountWindowLifecycle } from '$lib/services/window-boot';
   import {
     getInvisiblesVisible,
-    getRecentDocuments,
     getThemePreference,
     getWordWrapEnabled,
     isDarkTheme,
@@ -36,25 +36,27 @@
     openDocumentViaDialog,
     openDroppedFiles,
     persistSessionTabs,
+    registerDocumentOpenedListener,
+    registerTabViewerHandle,
     reloadActiveTabFromDisk,
     reorderTabs,
     restoreSessionTabs,
     saveActiveTab,
     selectTab,
-    setActiveViewerHandle,
     togglePinTab,
     toggleTabLineEnding,
     toggleTabUserLock,
-    updateTabBinaryBytes,
-    updateTabCursorPos,
-    updateTabDirtyState,
-    updateTabFilePath,
-    updateTabTextContent,
+    updateTabBinaryBytesById,
+    updateTabCursorPosById,
+    updateTabDirtyStateById,
+    updateTabFilePathById,
+    updateTabTextContentById,
   } from '$lib/state/tabs.svelte';
   import { getToasts, showToast } from '$lib/state/toast.svelte';
   import {
     createDirectoryInWorkspace,
     createFileInWorkspace,
+    ensureWorkspaceForFile,
     expandDirectory,
     getSelectedTreePath,
     getVisibleTreeNodes,
@@ -73,25 +75,27 @@
     toggleWorkspaceSidebar,
   } from '$lib/state/workspace.svelte';
   import { assertViewerRegistryValid } from '$lib/viewers/registry';
+  import CommandPalette, { type PaletteCommand } from '../shell/CommandPalette.svelte';
   import DropOverlay from '../shell/DropOverlay.svelte';
   import AboutModal from '../shell/modals/AboutModal.svelte';
   import ExportModal from '../shell/modals/ExportModal.svelte';
-  import RecentsModal from '../shell/modals/RecentsModal.svelte';
   import ToastStack from '../shell/modals/ToastStack.svelte';
   import Sidebar from '../shell/Sidebar.svelte';
   import StatusBar from '../shell/StatusBar.svelte';
-  import TabBar from '../shell/TabBar.svelte';
-  import TitleBar from '../shell/TitleBar.svelte';
   import ViewerHost from '../shell/ViewerHost.svelte';
+  import WindowResizeHandles from '../shell/WindowResizeHandles.svelte';
+  import WorkbenchTitleBar from '../shell/WorkbenchTitleBar.svelte';
   import '../shell/theme.css';
 
   assertViewerRegistryValid();
 
   let isExportModalOpen = $state(false);
-  let isRecentsModalOpen = $state(false);
   let isAboutModalOpen = $state(false);
   let isDraggingFiles = $state(false);
   let isResizingSidebar = $state(false);
+  let isWindowMaximized = $state(false);
+  let isPaletteOpen = $state(false);
+  let paletteMode = $state<'files' | 'commands'>('files');
 
   let workbenchBodyEl = $state<HTMLDivElement | null>(null);
   let pendingSidebarWidthPx = getWorkspaceSidebarWidthPx();
@@ -100,6 +104,80 @@
   let windowTitle = $derived(
     activeTab ? `${activeTab.isDirty ? '● ' : ''}${activeTab.title} — BlinkDoc` : t('untitled_title'),
   );
+
+  function openPalette(mode: 'files' | 'commands'): void {
+    paletteMode = mode;
+    isPaletteOpen = true;
+  }
+
+  let paletteCommands = $derived<PaletteCommand[]>([
+    {
+      id: 'open-file',
+      label: t('cmd_open_file'),
+      shortcut: 'Ctrl+O',
+      execute: () => openDocumentViaDialog(),
+    },
+    {
+      id: 'open-folder',
+      label: t('cmd_open_folder'),
+      execute: () => openWorkspaceViaDialog(),
+    },
+    {
+      id: 'new-tab',
+      label: t('cmd_new_tab'),
+      shortcut: 'Ctrl+N',
+      execute: () => createEmptyTab(),
+    },
+    {
+      id: 'toggle-sidebar',
+      label: t('cmd_toggle_sidebar'),
+      shortcut: 'Ctrl+B',
+      execute: () => toggleWorkspaceSidebar(),
+    },
+    {
+      id: 'toggle-theme',
+      label: t('cmd_toggle_theme'),
+      execute: () => toggleThemePreference(),
+    },
+    {
+      id: 'toggle-locale',
+      label: t('cmd_toggle_locale'),
+      execute: () => updateLocalePreference(getLocale() === 'zh-CN' ? 'en' : 'zh-CN'),
+    },
+    {
+      id: 'toggle-wrap',
+      label: t('cmd_toggle_word_wrap'),
+      shortcut: 'Alt+Z',
+      execute: () => {
+        toggleWordWrapPreference();
+      },
+    },
+    {
+      id: 'export-doc',
+      label: t('cmd_export_doc'),
+      shortcut: 'Ctrl+E',
+      isAvailable: () => Boolean(activeTab),
+      execute: () => {
+        isExportModalOpen = true;
+      },
+    },
+    {
+      id: 'handoff-default-app',
+      label: t('cmd_handoff_default_app'),
+      isAvailable: () => Boolean(activeTab?.filePath),
+      execute: async () => {
+        if (activeTab?.filePath) {
+          await handoffToDefaultAppAndClose(activeTab.filePath);
+        }
+      },
+    },
+    {
+      id: 'close-other-tabs',
+      label: t('cmd_close_other_tabs'),
+      isAvailable: () => getTabs().length > 1 && Boolean(activeTab),
+      execute: () => (activeTab ? closeOtherTabs(activeTab.id) : undefined),
+    },
+  ]);
 
   const handleGlobalKeydown = createShortcutHandler({
     onOpenFile: openDocumentViaDialog,
@@ -111,7 +189,8 @@
     onFind: () => getActiveViewerHandle()?.triggerSearch?.(),
     onGotoLine: () => getActiveViewerHandle()?.triggerGotoLine?.(),
     onOpenExport: () => (isExportModalOpen = true),
-    onOpenRecents: () => (isRecentsModalOpen = true),
+    onOpenFilePalette: () => openPalette('files'),
+    onOpenCommandPalette: () => openPalette('commands'),
     onToggleSidebar: toggleWorkspaceSidebar,
     onToggleWordWrap: () => toggleWordWrapPreference(),
     onToggleInvisibles: () => toggleInvisiblesPreference(),
@@ -187,6 +266,8 @@
 
   onMount(() => {
     let cleanup = () => {};
+    registerDocumentOpenedListener(ensureWorkspaceForFile);
+
     void (async () => {
       if (import.meta.env.DEV) {
         const { installDevBrowserMockIfNeeded } = await import('$lib/services/dev-browser-mock');
@@ -196,6 +277,10 @@
         });
       }
       await restoreSessionTabs();
+      const restoredActive = getActiveTab();
+      if (restoredActive?.filePath && !getWorkspaceRootPath()) {
+        await ensureWorkspaceForFile(restoredActive.filePath);
+      }
       cleanup = await mountWindowLifecycle({
         onOpenFilePath: openDocumentByPath,
         onOpenDroppedPaths: handleDroppedPaths,
@@ -203,7 +288,11 @@
         shouldConfirmClose: hasAnyUnsavedTab,
       });
     })();
-    return () => cleanup();
+
+    return () => {
+      registerDocumentOpenedListener(null);
+      cleanup();
+    };
   });
 </script>
 
@@ -214,22 +303,20 @@
 <svelte:head><title>{windowTitle}</title></svelte:head>
 
 <main class="app-shell" class:dark={isDarkTheme()} class:file-drop-glow={isDraggingFiles}>
+  <WindowResizeHandles isMaximized={isWindowMaximized} />
   <DropOverlay isVisible={isDraggingFiles} />
-  <TitleBar
-    {windowTitle}
-    {activeTab}
-    isSidebarOpen={isWorkspaceSidebarOpen()}
-    onToggleSidebar={toggleWorkspaceSidebar}
-    onOpenFolder={openWorkspaceViaDialog}
-    onOpenFile={openDocumentViaDialog}
-    onSave={() => saveActiveTab({ saveAsCopy: false })}
-    onOpenExport={() => (isExportModalOpen = true)}
-    onOpenRecents={() => (isRecentsModalOpen = true)}
-    onFind={() => getActiveViewerHandle()?.triggerSearch?.()}
-  />
-  <TabBar
+  <WorkbenchTitleBar
     tabs={getTabs()}
     activeTabId={getActiveTabId()}
+    {activeTab}
+    isSidebarOpen={isWorkspaceSidebarOpen()}
+    workspaceRootPath={getWorkspaceRootPath()}
+    workspaceName={getWorkspaceRootName()}
+    onToggleSidebar={toggleWorkspaceSidebar}
+    onOpenFile={openDocumentViaDialog}
+    onOpenFolder={openWorkspaceViaDialog}
+    onSave={() => saveActiveTab({ saveAsCopy: false })}
+    onOpenExport={() => (isExportModalOpen = true)}
     onSelectTab={selectTab}
     onCloseTab={closeTab}
     onNewTab={createEmptyTab}
@@ -246,6 +333,7 @@
     onReorderTabs={reorderTabs}
     onDetachToNewWindow={detachTabToNewWindow}
     onNewWindow={() => openDocumentWindow()}
+    onMaximizedChange={(maximized) => (isWindowMaximized = maximized)}
   />
 
   <div
@@ -288,16 +376,17 @@
     {/if}
 
     <ViewerHost
-      tab={activeTab}
+      tabs={getTabs()}
+      activeTabId={getActiveTabId()}
       isDark={isDarkTheme()}
       isWordWrapEnabled={getWordWrapEnabled()}
       isInvisiblesVisible={getInvisiblesVisible()}
-      onRegisterHandle={setActiveViewerHandle}
-      onContentChange={updateTabTextContent}
-      onBinaryBytesChange={updateTabBinaryBytes}
-      onDirtyChange={updateTabDirtyState}
-      onFilePathChange={updateTabFilePath}
-      onCursorChange={updateTabCursorPos}
+      onRegisterTabHandle={registerTabViewerHandle}
+      onTabContentChange={updateTabTextContentById}
+      onTabBinaryBytesChange={updateTabBinaryBytesById}
+      onTabDirtyChange={updateTabDirtyStateById}
+      onTabFilePathChange={updateTabFilePathById}
+      onTabCursorChange={updateTabCursorPosById}
       onNotify={showToast}
       onOpenExport={() => (isExportModalOpen = true)}
     />
@@ -316,18 +405,20 @@
     onSaveAsCopy={() => saveActiveTab({ saveAsCopy: true })}
     onReloadFromDisk={() => void reloadActiveTabFromDisk()}
   />
+  <CommandPalette
+    isOpen={isPaletteOpen}
+    initialMode={paletteMode}
+    workspaceRootPath={getWorkspaceRootPath()}
+    commands={paletteCommands}
+    onClose={() => (isPaletteOpen = false)}
+    onOpenFile={openDocumentByPath}
+  />
   <ExportModal
     isVisible={isExportModalOpen}
     onClose={() => (isExportModalOpen = false)}
     onExportPdf={handleExportPdf}
     onCopyPlainText={handleCopyText}
     onSaveAsCopy={() => saveActiveTab({ saveAsCopy: true })}
-  />
-  <RecentsModal
-    isVisible={isRecentsModalOpen}
-    recentDocuments={getRecentDocuments()}
-    onClose={() => (isRecentsModalOpen = false)}
-    onOpenDocument={openDocumentByPath}
   />
   <AboutModal isVisible={isAboutModalOpen} onClose={() => (isAboutModalOpen = false)} />
   <ToastStack toasts={getToasts()} />

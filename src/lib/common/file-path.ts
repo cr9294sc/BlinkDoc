@@ -28,6 +28,22 @@ export function joinChildPath(parentDirectory: string, childName: string): strin
   return `${trimmedParent}${separator}${childName}`;
 }
 
+export function isPathInsideDirectory(candidatePath: string, directoryPath: string): boolean {
+  if (!candidatePath || !directoryPath) return false;
+  const normalize = (rawPath: string) =>
+    rawPath
+      .replace(/\\/g, '/')
+      .replace(/\/+$/, '')
+      .replace(/^([A-Za-z]):/, (_, drive: string) => `${drive.toLowerCase()}:`);
+  const normalizedCandidate = normalize(candidatePath);
+  const normalizedDirectory = normalize(directoryPath);
+  if (normalizedDirectory === '') return normalizedCandidate.startsWith('/');
+  return (
+    normalizedCandidate === normalizedDirectory ||
+    normalizedCandidate.startsWith(`${normalizedDirectory}/`)
+  );
+}
+
 export function toSafeFileBaseName(rawTitle: string): string {
   const cleaned = rawTitle.replace(/[^a-zA-Z0-9._-]/g, '_').replace(/\.[^.]+$/, '');
   return cleaned || 'document';

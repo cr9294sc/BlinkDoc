@@ -1,4 +1,9 @@
-import { getFileName, getParentDirectory } from '$lib/common/file-path';
+import {
+  getFileName,
+  getParentDirectory,
+  isPathInsideDirectory,
+  joinChildPath,
+} from '$lib/common/file-path';
 import { t } from '$lib/i18n/index.svelte';
 import {
   createWorkspaceDirectory,
@@ -194,6 +199,33 @@ export async function openWorkspaceViaDialog(): Promise<void> {
   } catch (reason) {
     showToast(formatWorkspaceError(reason), 'error');
   }
+}
+
+export async function ensureWorkspaceForFile(filePath: string): Promise<void> {
+  const parentDir = getParentDirectory(filePath);
+  if (!parentDir) return;
+
+  if (!rootPath || !isPathInsideDirectory(filePath, rootPath)) {
+    await openWorkspaceFolder(parentDir);
+    selectedEntryPath = filePath;
+    return;
+  }
+
+  isSidebarOpen = true;
+  if (parentDir !== rootPath) {
+    const normalizedRoot = rootPath.replace(/\\/g, '/').replace(/\/+$/, '');
+    const normalizedParent = parentDir.replace(/\\/g, '/').replace(/\/+$/, '');
+    const relativeTail = normalizedParent.slice(normalizedRoot.length).replace(/^\/+/, '');
+    let cursorDir = rootPath;
+    for (const segment of relativeTail.split('/').filter(Boolean)) {
+      cursorDir = joinChildPath(cursorDir, segment);
+      await expandDirectory(cursorDir);
+    }
+  } else if (!entriesByDir[rootPath]) {
+    await fetchDirectoryChildren(rootPath);
+  }
+
+  selectedEntryPath = filePath;
 }
 
 export async function toggleDirectoryExpanded(dirPath: string): Promise<void> {

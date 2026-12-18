@@ -83,10 +83,11 @@ export interface ExcelSheetSummary {
   activeSheet: string;
 }
 
-export interface RecentDocument {
-  filePath: string;
-  fileName: string;
-  openedAtMs: number;
+export interface WorkspaceFileEntry {
+  name: string;
+  relativePath: string;
+  fullPath: string;
+  ext: string;
 }
 
 export interface DirectoryEntry {

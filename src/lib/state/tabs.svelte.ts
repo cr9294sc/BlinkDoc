@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { getFileExtension, getFileName, toSafeFileBaseName } from '$lib/common/file-path';
 import { t } from '$lib/i18n/index.svelte';
 import {
@@ -16,7 +17,6 @@ import {
 import type { CursorPosition, DocumentTab, OutlineHeading, ReadOnlyReason } from '$lib/types/document';
 import type { ViewerHandle, ViewerId } from '$lib/types/viewer';
 import { getDefaultViewerId, getViewerPlugin } from '$lib/viewers/registry';
-import { recordRecentDocument } from './preferences.svelte';
 import { persistSessionSnapshot, restoreSessionSnapshot } from './session';
 import { showToast } from './toast.svelte';
 
@@ -36,8 +36,9 @@ let tabSequence = 0;
 const initialBlankTab = createBlankTab();
 let tabs = $state<DocumentTab[]>([initialBlankTab]);
 let activeTabId = $state<string>(initialBlankTab.id);
-let activeViewerHandle: ViewerHandle | null = null;
-let activeOutlineHeadings = $state<OutlineHeading[]>([]);
+const viewerHandlesByTabId = new Map<string, ViewerHandle>();
+let outlineHeadingsByTabId = $state<Record<string, OutlineHeading[]>>({});
+let documentOpenedListener: ((filePath: string) => Promise<void> | void) | null = null;
 let isCheckingExternalChange = false;
 
 function genTabId(): string {
@@ -83,6 +84,21 @@ function isBlankReusableTab(candidate: DocumentTab | undefined): candidate is Do
   );
 }
 
+function removeTabAuxiliaryState(tabId: string): void {
+  viewerHandlesByTabId.delete(tabId);
+  if (tabId in outlineHeadingsByTabId) {
+    const nextOutlines = { ...outlineHeadingsByTabId };
+    delete nextOutlines[tabId];
+    outlineHeadingsByTabId = nextOutlines;
+  }
+}
+
+export function registerDocumentOpenedListener(
+  listener: ((filePath: string) => Promise<void> | void) | null,
+): void {
+  documentOpenedListener = listener;
+}
+
 export function getTabReadOnlyReason(tab: DocumentTab | undefined): ReadOnlyReason | null {
   if (!tab) return null;
   if (tab.viewerId === 'pdf') return 'pdf';
@@ -111,33 +127,35 @@ export function getActiveTab(): DocumentTab | undefined {
   return tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
 }
 
-export function setActiveViewerHandle(handle: ViewerHandle | null): void {
-  activeViewerHandle = handle;
+export function registerTabViewerHandle(tabId: string, handle: ViewerHandle | null): void {
+  if (handle) {
+    viewerHandlesByTabId.set(tabId, handle);
+  } else {
+    viewerHandlesByTabId.delete(tabId);
+  }
 }
 
 export function getActiveViewerHandle(): ViewerHandle | null {
-  return activeViewerHandle;
+  return viewerHandlesByTabId.get(activeTabId) ?? null;
 }
 
 export function getActiveOutlineHeadings(): OutlineHeading[] {
-  return activeOutlineHeadings;
+  return outlineHeadingsByTabId[activeTabId] ?? [];
 }
 
-export function setActiveOutlineHeadings(headings: OutlineHeading[]): void {
-  activeOutlineHeadings = headings;
+export function setTabOutlineHeadings(tabId: string, headings: OutlineHeading[]): void {
+  untrack(() => {
+    outlineHeadingsByTabId = { ...outlineHeadingsByTabId, [tabId]: headings };
+  });
 }
 
 export function selectTab(tabId: string): void {
-  if (activeTabId !== tabId) {
-    activeOutlineHeadings = [];
-  }
   activeTabId = tabId;
 }
 
 export function createEmptyTab(): void {
   const blank = createBlankTab();
   tabs.push(blank);
-  activeOutlineHeadings = [];
   activeTabId = blank.id;
 }
 
@@ -146,7 +164,6 @@ export function cycleActiveTab(direction: 'next' | 'prev'): void {
   const currentIdx = tabs.findIndex((tab) => tab.id === activeTabId);
   const delta = direction === 'prev' ? -1 : 1;
   const nextIdx = (currentIdx + delta + tabs.length) % tabs.length;
-  activeOutlineHeadings = [];
   activeTabId = tabs[nextIdx].id;
 }
 
@@ -164,13 +181,13 @@ export async function closeTab(tabId: string): Promise<void> {
 
   const index = tabs.findIndex((tab) => tab.id === tabId);
   tabs = tabs.filter((tab) => tab.id !== tabId);
+  removeTabAuxiliaryState(tabId);
 
   if (tabs.length === 0) {
     createEmptyTab();
     return;
   }
   if (activeTabId === tabId) {
-    activeOutlineHeadings = [];
     activeTabId = tabs[Math.min(index, tabs.length - 1)].id;
   }
 }
@@ -181,7 +198,11 @@ export async function closeOtherTabs(keepTabId: string): Promise<void> {
     const confirmed = await confirmActionDialog(t('close_dirty_prompt'), t('unsaved'));
     if (!confirmed) return;
   }
+  const removedTabs = tabs.filter((tab) => tab.id !== keepTabId && !tab.isPinned);
   tabs = tabs.filter((tab) => tab.id === keepTabId || tab.isPinned);
+  for (const removed of removedTabs) {
+    removeTabAuxiliaryState(removed.id);
+  }
   activeTabId = keepTabId;
 }
 
@@ -191,8 +212,10 @@ export async function closeAllTabs(): Promise<void> {
     const confirmed = await confirmActionDialog(t('close_dirty_prompt'), t('unsaved'));
     if (!confirmed) return;
   }
+  for (const tab of tabs) {
+    removeTabAuxiliaryState(tab.id);
+  }
   tabs = [];
-  activeOutlineHeadings = [];
   createEmptyTab();
 }
 
@@ -240,42 +263,41 @@ export function toggleTabUserLock(): void {
   current.isUserLocked = !current.isUserLocked;
 }
 
-export function updateTabTextContent(newContent: string): void {
-  const current = getActiveTab();
-  if (!current || isTabReadOnly(current)) return;
-  current.content = newContent;
-  current.isDirty = current.content !== current.originalContent;
+export function updateTabTextContentById(tabId: string, newContent: string): void {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (!target || isTabReadOnly(target)) return;
+  target.content = newContent;
+  target.isDirty = target.content !== target.originalContent;
 }
 
-export function updateTabDirtyState(isDirty: boolean): void {
-  const current = getActiveTab();
-  if (current) {
-    current.isDirty = isDirty;
+export function updateTabDirtyStateById(tabId: string, isDirty: boolean): void {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (target) {
+    target.isDirty = isDirty;
   }
 }
 
-export function updateTabBinaryBytes(bytes: Uint8Array): void {
-  const current = getActiveTab();
-  if (current) {
-    current.binaryBytes = bytes;
+export function updateTabBinaryBytesById(tabId: string, bytes: Uint8Array): void {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (target) {
+    target.binaryBytes = bytes;
   }
 }
 
-export function updateTabCursorPos(position: CursorPosition): void {
-  const current = getActiveTab();
-  if (current) {
-    current.cursorPos = position;
+export function updateTabCursorPosById(tabId: string, position: CursorPosition): void {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (target) {
+    target.cursorPos = position;
   }
 }
 
-export function updateTabFilePath(newPath: string): void {
-  const current = getActiveTab();
-  if (!current) return;
-  current.filePath = newPath;
-  current.title = getFileName(newPath) || current.title;
-  current.extension = getFileExtension(newPath);
-  current.isFileReadOnly = false;
-  recordRecentDocument(newPath);
+export function updateTabFilePathById(tabId: string, newPath: string): void {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (!target) return;
+  target.filePath = newPath;
+  target.title = getFileName(newPath) || target.title;
+  target.extension = getFileExtension(newPath);
+  target.isFileReadOnly = false;
 }
 
 export function updateOpenTabPathAfterRename(oldPath: string, nextPath: string): void {
@@ -315,10 +337,8 @@ export function toggleTabLineEnding(): void {
 export async function openDocumentByPath(filePath: string): Promise<void> {
   const existingTab = tabs.find((tab) => tab.filePath === filePath);
   if (existingTab) {
-    if (activeTabId !== existingTab.id) {
-      activeOutlineHeadings = [];
-    }
     activeTabId = existingTab.id;
+    await documentOpenedListener?.(filePath);
     return;
   }
 
@@ -337,7 +357,6 @@ export async function openDocumentByPath(filePath: string): Promise<void> {
       content = await fetchTextDocument(filePath);
     }
 
-    recordRecentDocument(filePath);
     const loadedState: Partial<DocumentTab> = {
       title: getFileName(filePath),
       filePath,
@@ -360,14 +379,14 @@ export async function openDocumentByPath(filePath: string): Promise<void> {
 
     const current = getActiveTab();
     if (isBlankReusableTab(current)) {
-      activeOutlineHeadings = [];
       Object.assign(current, loadedState);
     } else {
       const created = createBlankTab(loadedState);
       tabs.push(created);
-      activeOutlineHeadings = [];
       activeTabId = created.id;
     }
+
+    await documentOpenedListener?.(filePath);
   } catch (reason) {
     const message = reason instanceof DocumentIpcError ? reason.message : String(reason);
     showToast(`${t('error_open')}: ${message}`, 'error');
@@ -432,8 +451,9 @@ export async function saveActiveTab(options?: { saveAsCopy?: boolean }): Promise
     return;
   }
 
-  if (activeViewerHandle?.save) {
-    const handled = await activeViewerHandle.save({ saveAsCopy });
+  const activeHandle = getActiveViewerHandle();
+  if (activeHandle?.save) {
+    const handled = await activeHandle.save({ saveAsCopy });
     if (handled) return;
   }
 
@@ -455,7 +475,7 @@ export async function saveActiveTab(options?: { saveAsCopy?: boolean }): Promise
       await saveTextDocument(targetPath, current.content);
       current.originalContent = current.content;
     }
-    updateTabFilePath(targetPath);
+    updateTabFilePathById(current.id, targetPath);
     current.isDirty = false;
     await syncTabModifiedTime(targetPath);
     showToast(t('saved'), 'success');
@@ -472,6 +492,7 @@ export async function detachTabToNewWindow(tab: DocumentTab): Promise<void> {
   await openDocumentWindow({ initialPath: tab.filePath });
   if (tab.filePath && tabs.length > 1) {
     tabs = tabs.filter((entry) => entry.id !== tab.id);
+    removeTabAuxiliaryState(tab.id);
     if (activeTabId === tab.id) {
       activeTabId = tabs[0].id;
     }

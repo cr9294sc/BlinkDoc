@@ -39,6 +39,7 @@ pub fn run() {
             commands::shell::open_parent_folder,
             commands::shell::open_with_default_app,
             commands::workspace::read_dir_entries,
+            commands::workspace::scan_workspace_files,
             commands::workspace::is_directory,
             commands::workspace::create_file,
             commands::workspace::create_dir,
