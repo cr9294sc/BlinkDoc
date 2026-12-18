@@ -37,12 +37,11 @@
     "@tauri-apps/api": "^2.11.0",
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "codemirror": "^6.0.2",
+    "docx-preview": "^0.4.1",
     "dompurify": "^3.4.4",
-    "html-docx-js-typescript": "^0.1.5",
-    "mammoth": "^1.12.3",
+    "jszip": "^3.10.2",
     "marked": "^18.0.3",
-    "pdfjs-dist": "^4.10.38",
-    "xlsx": "^0.18.5"
+    "pdfjs-dist": "^4.10.38"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^3.0.6",

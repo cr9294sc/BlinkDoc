@@ -22,6 +22,7 @@ export interface FileProbe {
   isBinary: boolean;
   isLargeText: boolean;
   isReadOnly: boolean;
+  modifiedMs: number;
   lineEnding: LineEndingStyle;
   estimatedLines: number;
 }
@@ -46,6 +47,29 @@ export interface TabularPage {
   totalRows: number;
   totalMatchedRows: number;
   totalColumns: number;
+  sheetStartRow?: number;
+  sheetStartCol?: number;
+}
+
+export interface XlsxCellEdit {
+  sheetName: string;
+  row: number;
+  col: number;
+  value: string;
+}
+
+export interface DocxParagraphEdit {
+  paragraphIndex: number;
+  originalText: string;
+  newText: string;
+}
+
+export interface OutlineHeading {
+  id: string;
+  level: number;
+  text: string;
+  line?: number;
+  paragraphIndex?: number;
 }
 
 export interface CellPatch {
@@ -96,6 +120,9 @@ export interface DocumentTab {
   isUserLocked: boolean;
   isDirty: boolean;
   isPinned: boolean;
+  modifiedMs: number;
+  hasExternalModification: boolean;
+  reloadVersion: number;
   viewerId: ViewerId;
   lineEnding: LineEndingStyle;
   encoding: string;

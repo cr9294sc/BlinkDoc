@@ -1,4 +1,5 @@
 pub mod csv_engine;
+pub mod docx_patcher;
 pub mod excel_engine;
 
 use crate::error::{AppError, ErrorCode};
@@ -26,6 +27,8 @@ pub struct TabularPage {
     pub total_rows: usize,
     pub total_matched_rows: usize,
     pub total_columns: usize,
+    pub sheet_start_row: usize,
+    pub sheet_start_col: usize,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -128,6 +131,8 @@ pub fn build_tabular_page(
         total_rows: all_rows.len(),
         total_matched_rows,
         total_columns: headers.len(),
+        sheet_start_row: 1,
+        sheet_start_col: 1,
     }
 }
 

@@ -569,6 +569,7 @@
 
 <style>
   .file-tree-scroll {
+    font-family: var(--font-ui);
     flex: 1;
     min-width: 0;
     min-height: 0;

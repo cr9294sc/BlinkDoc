@@ -19,12 +19,14 @@
     updateLocalePreference,
   } from '$lib/state/preferences.svelte';
   import {
+    checkActiveTabExternalModification,
     closeAllTabs,
     closeOtherTabs,
     closeTab,
     createEmptyTab,
     cycleActiveTab,
     detachTabToNewWindow,
+    getActiveOutlineHeadings,
     getActiveTab,
     getActiveTabId,
     getActiveViewerHandle,
@@ -34,6 +36,7 @@
     openDocumentViaDialog,
     openDroppedFiles,
     persistSessionTabs,
+    reloadActiveTabFromDisk,
     reorderTabs,
     restoreSessionTabs,
     saveActiveTab,
@@ -204,7 +207,10 @@
   });
 </script>
 
-<svelte:window onkeydown={handleGlobalKeydown} />
+<svelte:window
+  onkeydown={handleGlobalKeydown}
+  onfocus={() => void checkActiveTabExternalModification()}
+/>
 <svelte:head><title>{windowTitle}</title></svelte:head>
 
 <main class="app-shell" class:dark={isDarkTheme()} class:file-drop-glow={isDraggingFiles}>
@@ -256,6 +262,9 @@
         selectedPath={getSelectedTreePath()}
         activeFilePath={activeTab?.filePath ?? null}
         isRootLoading={isRootDirectoryLoading()}
+        outlineHeadings={getActiveOutlineHeadings()}
+        activeViewerId={activeTab?.viewerId ?? 'text'}
+        onSelectHeading={(heading) => getActiveViewerHandle()?.scrollToHeading?.(heading)}
         onOpenFolder={openWorkspaceViaDialog}
         onSelectEntry={selectTreeEntry}
         onToggleDirectory={toggleDirectoryExpanded}
@@ -290,6 +299,7 @@
       onFilePathChange={updateTabFilePath}
       onCursorChange={updateTabCursorPos}
       onNotify={showToast}
+      onOpenExport={() => (isExportModalOpen = true)}
     />
   </div>
 
@@ -304,6 +314,7 @@
     onLocaleChange={updateLocalePreference}
     onOpenAbout={() => (isAboutModalOpen = true)}
     onSaveAsCopy={() => saveActiveTab({ saveAsCopy: true })}
+    onReloadFromDisk={() => void reloadActiveTabFromDisk()}
   />
   <ExportModal
     isVisible={isExportModalOpen}

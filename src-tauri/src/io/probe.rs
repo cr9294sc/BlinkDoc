@@ -6,6 +6,7 @@ use std::fs::{File, Metadata};
 use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::time::UNIX_EPOCH;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -15,6 +16,7 @@ pub struct FileProbe {
     pub is_binary: bool,
     pub is_large_text: bool,
     pub is_read_only: bool,
+    pub modified_ms: u64,
     pub line_ending: &'static str,
     pub estimated_lines: usize,
 }
@@ -34,9 +36,25 @@ pub fn probe_file_path(raw_path: &str) -> Result<FileProbe, AppError> {
     probe_existing_file(&valid_path, raw_path)
 }
 
+pub fn get_file_modified_ms(raw_path: &str) -> Result<u64, AppError> {
+    let valid_path = validate_existing_file(raw_path)?;
+    let metadata = std::fs::metadata(&valid_path).map_err(AppError::from_io)?;
+    Ok(read_modified_ms(&metadata))
+}
+
+fn read_modified_ms(metadata: &Metadata) -> u64 {
+    metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 fn probe_existing_file(valid_path: &Path, raw_path: &str) -> Result<FileProbe, AppError> {
     let metadata = std::fs::metadata(valid_path).map_err(AppError::from_io)?;
     let file_size_bytes = metadata.len();
+    let modified_ms = read_modified_ms(&metadata);
 
     let mut file = File::open(valid_path).map_err(AppError::from_io)?;
     let mut sample = vec![0u8; BINARY_PROBE_BYTES.min(file_size_bytes as usize)];
@@ -61,6 +79,7 @@ fn probe_existing_file(valid_path: &Path, raw_path: &str) -> Result<FileProbe, A
         is_binary,
         is_large_text,
         is_read_only,
+        modified_ms,
         line_ending,
         estimated_lines,
     })

@@ -4,10 +4,12 @@ import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   CellPatch,
   DirectoryEntry,
+  DocxParagraphEdit,
   ExcelSheetSummary,
   FileProbe,
   TabularPage,
   TextWindow,
+  XlsxCellEdit,
 } from '$lib/types/document';
 
 export type IpcErrorCode =
@@ -66,6 +68,10 @@ async function invokeChecked<T>(command: string, payload?: Record<string, unknow
 
 export async function fetchFileProbe(filePath: string): Promise<FileProbe> {
   return invokeChecked<FileProbe>('probe_file', { path: filePath });
+}
+
+export async function fetchFileMtime(filePath: string): Promise<number> {
+  return invokeChecked<number>('get_file_mtime', { path: filePath });
 }
 
 export async function fetchTextDocument(filePath: string): Promise<string> {
@@ -152,6 +158,30 @@ export async function queryExcelPage(options: {
     searchQuery: options.searchQuery ?? '',
     pageIndex: options.pageIndex ?? 1,
     pageSize: options.pageSize ?? 200,
+  });
+}
+
+export async function patchXlsxCells(options: {
+  sourcePath: string;
+  targetPath?: string | null;
+  edits: XlsxCellEdit[];
+}): Promise<void> {
+  await invokeChecked<void>('patch_xlsx_cells', {
+    sourcePath: options.sourcePath,
+    targetPath: options.targetPath ?? null,
+    edits: options.edits,
+  });
+}
+
+export async function patchDocxParagraphs(options: {
+  sourcePath: string;
+  targetPath?: string | null;
+  edits: DocxParagraphEdit[];
+}): Promise<void> {
+  await invokeChecked<void>('patch_docx_paragraphs', {
+    sourcePath: options.sourcePath,
+    targetPath: options.targetPath ?? null,
+    edits: options.edits,
   });
 }
 

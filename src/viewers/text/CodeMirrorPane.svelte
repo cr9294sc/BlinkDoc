@@ -1,9 +1,22 @@
 <script module lang="ts">
   import type { CursorPosition } from '$lib/types/document';
 
+  export type MarkdownFormatCommand =
+    | 'h1'
+    | 'h2'
+    | 'h3'
+    | 'bold'
+    | 'italic'
+    | 'list'
+    | 'quote'
+    | 'code'
+    | 'table';
+
   export interface CodeMirrorPaneHandle {
     triggerSearch: () => void;
     triggerGotoLine: () => void;
+    applyMarkdownFormat: (command: MarkdownFormatCommand) => void;
+    scrollToLine: (lineNumber: number) => void;
   }
 
   export interface CodeMirrorPaneProps {
@@ -63,6 +76,92 @@
 
   export function triggerGotoLine(): void {
     if (editorView) gotoLine(editorView);
+  }
+
+  export function scrollToLine(lineNumber: number): void {
+    if (!editorView) return;
+    const clampedLine = Math.max(1, Math.min(editorView.state.doc.lines, lineNumber));
+    const line = editorView.state.doc.line(clampedLine);
+    editorView.dispatch({
+      selection: { anchor: line.from },
+      effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 20 }),
+    });
+    editorView.focus();
+  }
+
+  export function applyMarkdownFormat(command: MarkdownFormatCommand): void {
+    if (!editorView) return;
+    const view = editorView;
+    const selection = view.state.selection.main;
+    const selectedText = view.state.sliceDoc(selection.from, selection.to);
+
+    const inlineWrapperMap: Partial<Record<MarkdownFormatCommand, { marker: string; placeholder: string }>> = {
+      bold: { marker: '**', placeholder: 'bold text' },
+      italic: { marker: '*', placeholder: 'italic text' },
+    };
+
+    const inlineSpec = inlineWrapperMap[command];
+    if (inlineSpec) {
+      const inner = selectedText || inlineSpec.placeholder;
+      const inserted = `${inlineSpec.marker}${inner}${inlineSpec.marker}`;
+      const cursorFrom = selection.from + inlineSpec.marker.length;
+      const cursorTo = cursorFrom + inner.length;
+      view.dispatch({
+        changes: { from: selection.from, to: selection.to, insert: inserted },
+        selection: { anchor: cursorFrom, head: cursorTo },
+      });
+      view.focus();
+      return;
+    }
+
+    const linePrefixMap: Partial<Record<MarkdownFormatCommand, string>> = {
+      h1: '# ',
+      h2: '## ',
+      h3: '### ',
+      list: '- ',
+      quote: '> ',
+    };
+
+    const linePrefix = linePrefixMap[command];
+    if (linePrefix) {
+      const line = view.state.doc.lineAt(selection.from);
+      const headingStripMatch = line.text.match(/^#{1,6}\s+/);
+      const replaceLen =
+        command.startsWith('h') && headingStripMatch ? headingStripMatch[0].length : 0;
+      const nextInsert = line.text.startsWith(linePrefix) ? '' : linePrefix;
+      const fromPos = line.from;
+      const toPos = line.from + (nextInsert === '' ? linePrefix.length : replaceLen);
+      view.dispatch({
+        changes: { from: fromPos, to: toPos, insert: nextInsert },
+        selection: { anchor: line.to - (toPos - fromPos) + nextInsert.length },
+      });
+      view.focus();
+      return;
+    }
+
+    const blockTemplates: Partial<Record<MarkdownFormatCommand, { prefix: string; body: string; suffix: string }>> = {
+      code: {
+        prefix: '\n```\n',
+        body: selectedText || 'code',
+        suffix: '\n```\n',
+      },
+      table: {
+        prefix: '\n| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n| ',
+        body: 'Cell 1',
+        suffix: ' | Cell 2 | Cell 3 |\n',
+      },
+    };
+
+    const template = blockTemplates[command];
+    if (template) {
+      const inserted = `${template.prefix}${template.body}${template.suffix}`;
+      const anchor = selection.from + template.prefix.length;
+      view.dispatch({
+        changes: { from: selection.from, to: selection.to, insert: inserted },
+        selection: { anchor, head: anchor + template.body.length },
+      });
+      view.focus();
+    }
   }
 
   onMount(async () => {
@@ -127,7 +226,7 @@
     });
 
     editorView = new EditorView({ state, parent: editorHost });
-    onRegisterPaneHandle({ triggerSearch, triggerGotoLine });
+    onRegisterPaneHandle({ triggerSearch, triggerGotoLine, applyMarkdownFormat, scrollToLine });
   });
 
   onDestroy(() => {

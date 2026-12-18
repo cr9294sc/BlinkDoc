@@ -3,21 +3,31 @@
   import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
   import Printer from '@lucide/svelte/icons/printer';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
+  import Scan from '@lucide/svelte/icons/scan';
   import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
-  import { saveBinaryDocument, saveDocumentDialog } from '$lib/services/ipc';
+  import {
+    openWithDefaultApp,
+    saveBinaryDocument,
+    saveDocumentDialog,
+  } from '$lib/services/ipc';
   import type { ViewerProps } from '$lib/types/viewer';
+  import ContextToolbar from '../shared/ContextToolbar.svelte';
   import FindBar from '../shared/FindBar.svelte';
   import { printPdfDocument } from './pdf-print';
 
   const MIN_ZOOM_SCALE = 0.4;
   const MAX_ZOOM_SCALE = 3.0;
   const ZOOM_STEP = 0.2;
+  const TOOLBAR_ICON_SIZE_PX = 14;
+  const ICON_STROKE = 1.85;
 
   let { tab, onRegisterHandle, onNotify }: ViewerProps = $props();
 
@@ -28,6 +38,7 @@
   let isLoading = $state(true);
   let errorMessage = $state<string | null>(null);
   let currentPage = $state(1);
+  let pageInputDraft = $state('1');
   let totalPages = $state(0);
   let zoomScale = $state(1.0);
   let rotationDegrees = $state(0);
@@ -63,6 +74,7 @@
       pdfDocument = loadedDoc;
       totalPages = loadedDoc.numPages;
       currentPage = 1;
+      pageInputDraft = '1';
       await fitWidth();
     } catch (reason) {
       if (!isAbortError(reason)) {
@@ -115,12 +127,32 @@
     }
   }
 
+  async function goToPage(targetPage: number): Promise<void> {
+    if (totalPages <= 0) return;
+    const clamped = Math.max(1, Math.min(totalPages, Math.round(targetPage)));
+    currentPage = clamped;
+    pageInputDraft = String(clamped);
+    await renderCurrentPage();
+  }
+
+  function commitPageInput(): void {
+    const parsed = Number.parseInt(pageInputDraft, 10);
+    if (Number.isNaN(parsed)) {
+      pageInputDraft = String(currentPage);
+      return;
+    }
+    void goToPage(parsed);
+  }
+
   async function fitWidth(): Promise<void> {
     if (!pdfDocument || !viewportEl) return;
     const page = await pdfDocument.getPage(currentPage);
     const baseViewport = page.getViewport({ scale: 1.0, rotation: rotationDegrees });
     const usableWidth = Math.max(240, viewportEl.clientWidth - 48);
-    zoomScale = Math.max(MIN_ZOOM_SCALE, Math.min(2.2, Math.round((usableWidth / baseViewport.width) * 100) / 100));
+    zoomScale = Math.max(
+      MIN_ZOOM_SCALE,
+      Math.min(2.2, Math.round((usableWidth / baseViewport.width) * 100) / 100),
+    );
     await renderCurrentPage();
   }
 
@@ -129,7 +161,10 @@
     const page = await pdfDocument.getPage(currentPage);
     const baseViewport = page.getViewport({ scale: 1.0, rotation: rotationDegrees });
     const usableHeight = Math.max(240, viewportEl.clientHeight - 48);
-    zoomScale = Math.max(MIN_ZOOM_SCALE, Math.min(2.2, Math.round((usableHeight / baseViewport.height) * 100) / 100));
+    zoomScale = Math.max(
+      MIN_ZOOM_SCALE,
+      Math.min(2.2, Math.round((usableHeight / baseViewport.height) * 100) / 100),
+    );
     await renderCurrentPage();
   }
 
@@ -153,8 +188,7 @@
     matchedPages = found;
     activeMatchIdx = 0;
     if (found.length > 0) {
-      currentPage = found[0];
-      await renderCurrentPage();
+      await goToPage(found[0]);
     }
   }
 
@@ -184,7 +218,7 @@
   }
 
   $effect(() => {
-    const sourceKey = `${tab.id}:${tab.binaryBytes?.byteLength ?? 0}`;
+    const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.binaryBytes?.byteLength ?? 0}`;
     if (sourceKey !== lastSourceKey) {
       lastSourceKey = sourceKey;
       untrack(() => initializePdf());
@@ -215,64 +249,113 @@
 </script>
 
 <div class="pdf-viewer-root">
-  <div class="pdf-toolbar glass-toolbar">
-    <div class="toolbar-group">
-      <button
-        class="ghost-btn"
-        disabled={currentPage <= 1}
-        onclick={() => { currentPage -= 1; renderCurrentPage(); }}
-        aria-label={t('prev')}
-      >
-        <ChevronLeft size={14} strokeWidth={1.9} />
-      </button>
-      <span class="page-readout tabular-nums">{currentPage} {t('of')} {totalPages}</span>
-      <button
-        class="ghost-btn"
-        disabled={currentPage >= totalPages}
-        onclick={() => { currentPage += 1; renderCurrentPage(); }}
-        aria-label={t('next')}
-      >
-        <ChevronRight size={14} strokeWidth={1.9} />
-      </button>
-    </div>
-    <div class="toolbar-group">
-      <button
-        class="ghost-btn"
-        onclick={() => { zoomScale = Math.max(MIN_ZOOM_SCALE, Math.round((zoomScale - ZOOM_STEP) * 10) / 10); renderCurrentPage(); }}
-        aria-label="Zoom out"
-      >
-        <Minus size={14} strokeWidth={1.85} />
-      </button>
-      <span class="zoom-readout tabular-nums">{Math.round(zoomScale * 100)}%</span>
-      <button
-        class="ghost-btn"
-        onclick={() => { zoomScale = Math.min(MAX_ZOOM_SCALE, Math.round((zoomScale + ZOOM_STEP) * 10) / 10); renderCurrentPage(); }}
-        aria-label="Zoom in"
-      >
-        <Plus size={14} strokeWidth={1.85} />
-      </button>
-      <button class="tool-pill-btn" onclick={fitWidth}>{t('fit_width')}</button>
-      <button class="tool-pill-btn" onclick={fitPage}>{t('fit_page')}</button>
-      <button
-        class="ghost-btn"
-        onclick={() => { rotationDegrees = (rotationDegrees + 90) % 360; renderCurrentPage(); }}
-        title={t('rotate')}
-        aria-label={t('rotate')}
-      >
-        <RotateCw size={14} strokeWidth={1.8} />
-      </button>
-    </div>
-    <div class="toolbar-group">
-      <button
-        class="ghost-btn"
-        onclick={() => pdfDocument && printPdfDocument({ pdfDoc: pdfDocument, title: tab.title, rotationDegrees })}
-        title={t('print')}
-        aria-label={t('print')}
-      >
-        <Printer size={14} strokeWidth={1.8} />
-      </button>
-    </div>
-  </div>
+  <ContextToolbar ariaLabel={t('viewer_pdf')}>
+    {#snippet left()}
+      <div class="toolbar-group">
+        <button
+          class="ghost-btn"
+          disabled={currentPage <= 1}
+          onclick={() => void goToPage(currentPage - 1)}
+          aria-label={t('prev')}
+          title={t('prev')}
+        >
+          <ChevronLeft size={TOOLBAR_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+        </button>
+        <input
+          type="number"
+          class="page-number-input tabular-nums"
+          aria-label={t('page_input_label')}
+          min={1}
+          max={Math.max(1, totalPages)}
+          bind:value={pageInputDraft}
+          onblur={commitPageInput}
+          onkeydown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              commitPageInput();
+            }
+          }}
+        />
+        <span class="page-total tabular-nums">{t('of')} {totalPages}</span>
+        <button
+          class="ghost-btn"
+          disabled={currentPage >= totalPages}
+          onclick={() => void goToPage(currentPage + 1)}
+          aria-label={t('next')}
+          title={t('next')}
+        >
+          <ChevronRight size={TOOLBAR_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+        </button>
+      </div>
+    {/snippet}
+
+    {#snippet right()}
+      <div class="toolbar-group">
+        <button
+          class="ghost-btn"
+          onclick={() => {
+            zoomScale = Math.max(MIN_ZOOM_SCALE, Math.round((zoomScale - ZOOM_STEP) * 10) / 10);
+            void renderCurrentPage();
+          }}
+          aria-label="Zoom out"
+          title="-"
+        >
+          <Minus size={TOOLBAR_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+        </button>
+        <span class="zoom-readout tabular-nums">{Math.round(zoomScale * 100)}%</span>
+        <button
+          class="ghost-btn"
+          onclick={() => {
+            zoomScale = Math.min(MAX_ZOOM_SCALE, Math.round((zoomScale + ZOOM_STEP) * 10) / 10);
+            void renderCurrentPage();
+          }}
+          aria-label="Zoom in"
+          title="+"
+        >
+          <Plus size={TOOLBAR_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+        </button>
+        <button class="toolbar-pill" onclick={() => void fitWidth()} title={t('fit_width')}>
+          <Maximize2 size={12} strokeWidth={ICON_STROKE} />
+          <span>{t('fit_width')}</span>
+        </button>
+        <button class="toolbar-pill" onclick={() => void fitPage()} title={t('fit_page')}>
+          <Scan size={12} strokeWidth={ICON_STROKE} />
+          <span>{t('fit_page')}</span>
+        </button>
+        <button
+          class="ghost-btn"
+          onclick={() => {
+            rotationDegrees = (rotationDegrees + 90) % 360;
+            void renderCurrentPage();
+          }}
+          title={t('rotate')}
+          aria-label={t('rotate')}
+        >
+          <RotateCw size={TOOLBAR_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+        </button>
+        <button
+          class="ghost-btn"
+          onclick={() =>
+            pdfDocument && printPdfDocument({ pdfDoc: pdfDocument, title: tab.title, rotationDegrees })}
+          title={t('print')}
+          aria-label={t('print')}
+        >
+          <Printer size={TOOLBAR_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+        </button>
+        {#if tab.filePath}
+          <span class="toolbar-divider" aria-hidden="true"></span>
+          <button
+            class="toolbar-pill"
+            onclick={() => tab.filePath && void openWithDefaultApp(tab.filePath)}
+            title={t('open_default_app')}
+          >
+            <ExternalLink size={13} strokeWidth={ICON_STROKE} />
+            <span>{t('open_default_app')}</span>
+          </button>
+        {/if}
+      </div>
+    {/snippet}
+  </ContextToolbar>
 
   <div class="pdf-viewport" bind:this={viewportEl}>
     <FindBar
@@ -281,20 +364,25 @@
       query={searchQuery}
       matchCount={matchedPages.length}
       activeMatchIndex={activeMatchIdx}
-      onQueryChange={(next) => { searchQuery = next; searchPdfText(next); }}
+      onQueryChange={(next) => {
+        searchQuery = next;
+        searchPdfText(next);
+      }}
       onPrevious={() => {
         if (matchedPages.length === 0) return;
         activeMatchIdx = (activeMatchIdx - 1 + matchedPages.length) % matchedPages.length;
-        currentPage = matchedPages[activeMatchIdx];
-        renderCurrentPage();
+        void goToPage(matchedPages[activeMatchIdx]);
       }}
       onNext={() => {
         if (matchedPages.length === 0) return;
         activeMatchIdx = (activeMatchIdx + 1) % matchedPages.length;
-        currentPage = matchedPages[activeMatchIdx];
-        renderCurrentPage();
+        void goToPage(matchedPages[activeMatchIdx]);
       }}
-      onClose={() => { isFindVisible = false; searchQuery = ''; matchedPages = []; }}
+      onClose={() => {
+        isFindVisible = false;
+        searchQuery = '';
+        matchedPages = [];
+      }}
     />
     {#if isLoading}
       <div class="state-message">{t('loading_doc')}</div>
@@ -317,32 +405,60 @@
     height: 100%;
     background: var(--workspace-backdrop);
   }
-  .pdf-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    height: 32px;
-    padding: 0 10px;
-    border-bottom: 1px solid var(--border-subtle);
-    flex-shrink: 0;
-  }
-  .toolbar-group { display: flex; align-items: center; gap: 4px; }
-  .tool-pill-btn {
-    background: var(--control-hover-bg);
-    color: var(--text-secondary);
-    border: none;
-    border-radius: 5px;
+
+  .page-number-input {
+    width: 44px;
     height: 22px;
-    padding: 0 8px;
-    font-size: 11px;
-    cursor: pointer;
+    padding: 0 5px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 4px;
+    background: var(--canvas-bg);
+    color: var(--text-primary);
+    font-size: 11.5px;
+    text-align: center;
+    outline: none;
   }
-  .tool-pill-btn:hover { background: var(--control-active-bg); color: var(--text-primary); }
-  .page-readout, .zoom-readout { font-size: 11.5px; color: var(--text-secondary); min-width: 48px; text-align: center; }
-  .pdf-viewport { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 20px; }
-  .canvas-stage { display: flex; justify-content: center; }
-  canvas { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); background: #fff; border-radius: 4px; }
-  .state-message { padding: 48px; text-align: center; color: var(--text-muted); }
-  .state-message.error { color: var(--danger-color); }
+
+  .page-number-input:focus {
+    border-color: var(--accent-color);
+  }
+
+  .page-total,
+  .zoom-readout {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    min-width: 38px;
+    text-align: center;
+  }
+
+  .pdf-viewport {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    padding: 20px;
+    contain: layout style;
+  }
+
+  .canvas-stage {
+    display: flex;
+    justify-content: center;
+  }
+
+  canvas {
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    background: #fff;
+    border-radius: 4px;
+  }
+
+  .state-message {
+    padding: 48px;
+    text-align: center;
+    color: var(--text-muted);
+  }
+
+  .state-message.error {
+    color: var(--danger-color);
+  }
 </style>

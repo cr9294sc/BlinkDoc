@@ -21,15 +21,18 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             commands::fs::probe_file,
+            commands::fs::get_file_mtime,
             commands::fs::read_text_file,
             commands::fs::read_text_file_window,
             commands::fs::read_binary_file,
             commands::fs::save_text_file,
             commands::fs::save_binary_file,
+            commands::fs::patch_docx_paragraphs,
             commands::tabular::query_csv_page,
             commands::tabular::apply_csv_patches,
             commands::tabular::list_excel_sheets,
             commands::tabular::query_excel_page,
+            commands::tabular::patch_xlsx_cells,
             commands::window::startup_args,
             commands::window::open_document_window,
             commands::shell::reveal_in_explorer,

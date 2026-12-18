@@ -1,5 +1,5 @@
 import type { Component } from 'svelte';
-import type { CursorPosition, DocumentTab } from './document';
+import type { CursorPosition, DocumentTab, OutlineHeading } from './document';
 
 export type ViewerId = 'text' | 'markdown' | 'csv' | 'excel' | 'word' | 'pdf';
 
@@ -12,6 +12,7 @@ export interface ViewerHandle {
   getExportHtml?: () => string;
   getPlainText?: () => Promise<string> | string;
   print?: () => Promise<void>;
+  scrollToHeading?: (heading: OutlineHeading) => void;
 }
 
 export interface ViewerProps {
@@ -27,6 +28,7 @@ export interface ViewerProps {
   onFilePathChange: (newPath: string) => void;
   onCursorChange: (position: CursorPosition) => void;
   onNotify: (message: string, variant?: 'success' | 'error') => void;
+  onOpenExport?: () => void;
 }
 
 export interface ViewerPlugin {

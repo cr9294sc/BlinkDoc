@@ -1,5 +1,9 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
+  import Columns3 from '@lucide/svelte/icons/columns-3';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Search from '@lucide/svelte/icons/search';
+  import Share from '@lucide/svelte/icons/share';
   import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
@@ -7,15 +11,19 @@
   import {
     applyCsvPatches,
     DocumentIpcError,
+    openWithDefaultApp,
     queryCsvPage,
     saveDocumentDialog,
   } from '$lib/services/ipc';
+  import { syncTabModifiedTime } from '$lib/state/tabs.svelte';
   import type { CellPatch, TabularPage } from '$lib/types/document';
   import type { ViewerProps } from '$lib/types/viewer';
+  import ContextToolbar from '../shared/ContextToolbar.svelte';
   import VirtualTable from '../shared/VirtualTable.svelte';
   import { buildInMemoryCsvPage } from './csv-fallback';
 
   const CSV_PAGE_SIZE = 200;
+  const ICON_STROKE = 1.85;
 
   let {
     tab,
@@ -24,12 +32,14 @@
     onDirtyChange,
     onFilePathChange,
     onNotify,
+    onOpenExport,
   }: ViewerProps = $props();
 
   let currentPage = $state<TabularPage | null>(null);
   let pageIndex = $state(1);
   let searchQuery = $state('');
   let isLoading = $state(false);
+  let isAutoFitEnabled = $state(false);
   let pendingPatches = $state<Map<string, string>>(new Map());
   let searchInputEl = $state<HTMLInputElement | null>(null);
 
@@ -104,6 +114,7 @@
         onFilePathChange(targetPath);
       }
       onDirtyChange(false);
+      await syncTabModifiedTime(targetPath);
       onNotify(t('saved'), 'success');
       await refreshCsvPage();
     } catch (reason) {
@@ -141,7 +152,7 @@
   }
 
   $effect(() => {
-    const sourceKey = `${tab.id}:${tab.filePath ?? ''}:${tab.content.length}`;
+    const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.filePath ?? ''}:${tab.content.length}`;
     if (sourceKey !== lastSourceKey) {
       lastSourceKey = sourceKey;
       pageIndex = 1;
@@ -168,59 +179,102 @@
 </script>
 
 <div class="csv-viewer-root">
-  <div class="csv-toolbar glass-toolbar">
-    <div class="csv-stats tabular-nums">
-      {#if currentPage}
-        <span><strong>{currentPage.totalMatchedRows.toLocaleString()}</strong> {t('rows')}</span>
-        <span>&bull;</span>
-        <span><strong>{currentPage.totalColumns}</strong> {t('columns')}</span>
-      {/if}
-    </div>
+  <ContextToolbar ariaLabel={t('viewer_csv')}>
+    {#snippet left()}
+      <div class="toolbar-group">
+        {#if currentPage}
+          <span class="csv-stats tabular-nums">
+            <strong>{currentPage.totalMatchedRows.toLocaleString()}</strong>
+            {t('rows')} &middot;
+            <strong>{currentPage.totalColumns}</strong>
+            {t('columns')}
+          </span>
+          <span class="toolbar-divider" aria-hidden="true"></span>
+        {/if}
 
-    <div class="csv-controls">
-      <input
-        bind:this={searchInputEl}
-        type="text"
-        value={searchQuery}
-        placeholder={t('search_cells_ph')}
-        class="csv-search"
-        oninput={(event) => {
-          searchQuery = event.currentTarget.value;
-          pageIndex = 1;
-          refreshCsvPage();
-        }}
-      />
-      {#if totalPages > 1}
+        <label class="search-field-wrap">
+          <Search size={12} strokeWidth={ICON_STROKE} />
+          <input
+            bind:this={searchInputEl}
+            type="text"
+            value={searchQuery}
+            placeholder={t('search_cells_ph')}
+            class="csv-search"
+            oninput={(event) => {
+              searchQuery = event.currentTarget.value;
+              pageIndex = 1;
+              refreshCsvPage();
+            }}
+          />
+        </label>
+
+        {#if totalPages > 1}
+          <span class="toolbar-divider" aria-hidden="true"></span>
+          <button
+            class="toolbar-pill"
+            disabled={pageIndex <= 1 || isLoading}
+            onclick={() => {
+              pageIndex = Math.max(1, pageIndex - 1);
+              refreshCsvPage();
+            }}
+          >
+            &larr; {t('prev')}
+          </button>
+          <span class="page-label tabular-nums">{pageIndex} {t('of')} {totalPages}</span>
+          <button
+            class="toolbar-pill"
+            disabled={pageIndex >= totalPages || isLoading}
+            onclick={() => {
+              pageIndex = Math.min(totalPages, pageIndex + 1);
+              refreshCsvPage();
+            }}
+          >
+            {t('next')} &rarr;
+          </button>
+        {/if}
+
+        <span class="toolbar-divider" aria-hidden="true"></span>
         <button
-          class="page-btn"
-          disabled={pageIndex <= 1 || isLoading}
-          onclick={() => {
-            pageIndex = Math.max(1, pageIndex - 1);
-            refreshCsvPage();
-          }}
+          class="toolbar-pill"
+          class:active={isAutoFitEnabled}
+          onclick={() => (isAutoFitEnabled = !isAutoFitEnabled)}
+          title={t('auto_fit_cols')}
         >
-          &larr; {t('prev')}
+          <Columns3 size={13} strokeWidth={ICON_STROKE} />
+          <span>{t('auto_fit_cols')}</span>
         </button>
-        <span class="page-label">{pageIndex} {t('of')} {totalPages}</span>
-        <button
-          class="page-btn"
-          disabled={pageIndex >= totalPages || isLoading}
-          onclick={() => {
-            pageIndex = Math.min(totalPages, pageIndex + 1);
-            refreshCsvPage();
-          }}
-        >
-          {t('next')} &rarr;
-        </button>
-      {/if}
-    </div>
-  </div>
+      </div>
+    {/snippet}
+
+    {#snippet right()}
+      <div class="toolbar-group">
+        {#if onOpenExport}
+          <button class="toolbar-pill" onclick={() => onOpenExport?.()} title={t('export')}>
+            <Share size={13} strokeWidth={ICON_STROKE} />
+            <span>{t('export')}</span>
+          </button>
+        {/if}
+        {#if tab.filePath}
+          <span class="toolbar-divider" aria-hidden="true"></span>
+          <button
+            class="toolbar-pill"
+            onclick={() => tab.filePath && void openWithDefaultApp(tab.filePath)}
+            title={t('open_default_app')}
+          >
+            <ExternalLink size={13} strokeWidth={ICON_STROKE} />
+            <span>{t('open_default_app')}</span>
+          </button>
+        {/if}
+      </div>
+    {/snippet}
+  </ContextToolbar>
 
   {#if currentPage}
     <VirtualTable
       headers={currentPage.headers}
       rows={currentPage.rows}
       isEditable={!isReadOnly}
+      {isAutoFitEnabled}
       patchedCells={pendingPatches}
       onCellCommit={handleCellCommit}
     />
@@ -240,52 +294,43 @@
     color: var(--text-primary);
   }
 
-  .csv-toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    height: 32px;
-    padding: 0 10px;
-    border-bottom: 1px solid var(--border-subtle);
-    font-size: 12px;
-    flex-shrink: 0;
+  .csv-stats {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    white-space: nowrap;
+    padding: 0 2px;
   }
 
-  .csv-stats,
-  .csv-controls {
-    display: flex;
+  .search-field-wrap {
+    display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 5px;
+    height: 24px;
+    padding: 0 7px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--canvas-bg);
+    color: var(--text-muted);
+  }
+
+  .search-field-wrap:focus-within {
+    border-color: var(--accent-color);
+    color: var(--text-primary);
   }
 
   .csv-search {
-    background: var(--canvas-bg);
+    background: transparent;
     color: var(--text-primary);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    padding: 3px 8px;
+    border: none;
+    padding: 0;
     font-size: 11.5px;
-    width: 185px;
+    width: 155px;
     outline: none;
   }
 
-  .csv-search:focus {
-    border-color: var(--accent-color);
-  }
-
-  .page-btn {
-    background: var(--control-hover-bg);
-    color: var(--text-primary);
-    border: 1px solid var(--border-subtle);
-    border-radius: 4px;
-    padding: 2px 8px;
+  .page-label {
     font-size: 11px;
-    cursor: pointer;
-  }
-
-  .page-btn:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+    color: var(--text-secondary);
+    padding: 0 4px;
   }
 </style>

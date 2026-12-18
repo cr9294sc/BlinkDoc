@@ -1,10 +1,20 @@
 <script lang="ts">
-  import { FilePlus, Folder, FolderOpen, FolderPlus, RefreshCw } from '@lucide/svelte';
+  import {
+    FilePlus,
+    FolderOpen,
+    FolderPlus,
+    FolderTree,
+    ListTree,
+    RefreshCw,
+  } from '@lucide/svelte';
   import { t } from '$lib/i18n/index.svelte';
-  import type { DirectoryEntry, FlattenedTreeNode } from '$lib/types/document';
+  import type { DirectoryEntry, FlattenedTreeNode, OutlineHeading } from '$lib/types/document';
+  import type { ViewerId } from '$lib/types/viewer';
   import FileTree from './FileTree.svelte';
+  import OutlinePane from './OutlinePane.svelte';
 
-  const HEADER_ICON_SIZE_PX = 14;
+  type SidebarMode = 'files' | 'outline';
+
   const HEADER_ACTION_SIZE_PX = 13;
   const ICON_STROKE = 1.75;
 
@@ -15,6 +25,9 @@
     selectedPath: string | null;
     activeFilePath: string | null;
     isRootLoading: boolean;
+    outlineHeadings: OutlineHeading[];
+    activeViewerId: ViewerId;
+    onSelectHeading: (heading: OutlineHeading) => void;
     onOpenFolder: () => Promise<void>;
     onSelectEntry: (entryPath: string) => void;
     onToggleDirectory: (dirPath: string) => Promise<void>;
@@ -33,6 +46,9 @@
     selectedPath,
     activeFilePath,
     isRootLoading,
+    outlineHeadings,
+    activeViewerId,
+    onSelectHeading,
     onOpenFolder,
     onSelectEntry,
     onToggleDirectory,
@@ -43,6 +59,8 @@
     onRenameEntry,
     onRefreshDirectory,
   }: Props = $props();
+
+  let activeMode = $state<SidebarMode>('files');
 
   let fileTreeRef = $state<{
     startCreateFile?: (targetEntry?: DirectoryEntry | null, depth?: number) => Promise<void>;
@@ -57,61 +75,87 @@
 
 <aside class="workbench-sidebar glass-chrome" aria-label={t('explorer')}>
   <div class="sidebar-header">
-    <div class="sidebar-title-group" title={rootPath || t('explorer')}>
-      <span class="sidebar-title-icon">
-        <Folder size={HEADER_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
-      </span>
-      <span class="sidebar-title-text">{rootName}</span>
+    <div class="sidebar-mode-tabs" role="tablist" aria-label={t('explorer')}>
+      <button
+        role="tab"
+        aria-selected={activeMode === 'files'}
+        class="ghost-btn sidebar-mode-btn"
+        class:active={activeMode === 'files'}
+        onclick={() => (activeMode = 'files')}
+        title={t('explorer')}
+        aria-label={t('explorer')}
+      >
+        <FolderTree size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
+      </button>
+      <button
+        role="tab"
+        aria-selected={activeMode === 'outline'}
+        class="ghost-btn sidebar-mode-btn"
+        class:active={activeMode === 'outline'}
+        onclick={() => (activeMode = 'outline')}
+        title={t('outline')}
+        aria-label={t('outline')}
+      >
+        <ListTree size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
+      </button>
     </div>
 
+    <span class="sidebar-title-text" title={activeMode === 'files' ? rootPath || t('explorer') : t('outline')}>
+      {activeMode === 'files' ? rootName : t('outline')}
+    </span>
+
     <div class="sidebar-actions">
-      {#if rootPath}
+      {#if activeMode === 'files'}
+        {#if rootPath}
+          <button
+            class="ghost-btn sidebar-action-btn"
+            onclick={() => {
+              const selected = findSelectedNode();
+              void fileTreeRef?.startCreateFile?.(selected?.entry ?? null, selected?.depth ?? 0);
+            }}
+            title={t('new_file')}
+            aria-label={t('new_file')}
+          >
+            <FilePlus size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
+          </button>
+          <button
+            class="ghost-btn sidebar-action-btn"
+            onclick={() => {
+              const selected = findSelectedNode();
+              void fileTreeRef?.startCreateDirectory?.(
+                selected?.entry ?? null,
+                selected?.depth ?? 0,
+              );
+            }}
+            title={t('new_folder')}
+            aria-label={t('new_folder')}
+          >
+            <FolderPlus size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
+          </button>
+          <button
+            class="ghost-btn sidebar-action-btn"
+            onclick={() => rootPath && void onRefreshDirectory(rootPath)}
+            title={t('refresh_dir')}
+            aria-label={t('refresh_dir')}
+          >
+            <RefreshCw size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
+          </button>
+        {/if}
         <button
           class="ghost-btn sidebar-action-btn"
-          onclick={() => {
-            const selected = findSelectedNode();
-            void fileTreeRef?.startCreateFile?.(selected?.entry ?? null, selected?.depth ?? 0);
-          }}
-          title={t('new_file')}
-          aria-label={t('new_file')}
+          onclick={() => void onOpenFolder()}
+          title={t('open_folder')}
+          aria-label={t('open_folder')}
         >
-          <FilePlus size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
-        </button>
-        <button
-          class="ghost-btn sidebar-action-btn"
-          onclick={() => {
-            const selected = findSelectedNode();
-            void fileTreeRef?.startCreateDirectory?.(
-              selected?.entry ?? null,
-              selected?.depth ?? 0,
-            );
-          }}
-          title={t('new_folder')}
-          aria-label={t('new_folder')}
-        >
-          <FolderPlus size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
-        </button>
-        <button
-          class="ghost-btn sidebar-action-btn"
-          onclick={() => rootPath && void onRefreshDirectory(rootPath)}
-          title={t('refresh_dir')}
-          aria-label={t('refresh_dir')}
-        >
-          <RefreshCw size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
+          <FolderOpen size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
         </button>
       {/if}
-      <button
-        class="ghost-btn sidebar-action-btn"
-        onclick={() => void onOpenFolder()}
-        title={t('open_folder')}
-        aria-label={t('open_folder')}
-      >
-        <FolderOpen size={HEADER_ACTION_SIZE_PX} strokeWidth={ICON_STROKE} />
-      </button>
     </div>
   </div>
 
-  {#if rootPath}
+  {#if activeMode === 'outline'}
+    <OutlinePane headings={outlineHeadings} {activeViewerId} {onSelectHeading} />
+  {:else if rootPath}
     <FileTree
       bind:this={fileTreeRef}
       {rootPath}
@@ -142,6 +186,7 @@
 
 <style>
   .workbench-sidebar {
+    font-family: var(--font-ui);
     width: var(--sidebar-width, 240px);
     display: flex;
     flex-direction: column;
@@ -162,22 +207,22 @@
     gap: 6px;
   }
 
-  .sidebar-title-group {
+  .sidebar-mode-tabs {
     display: flex;
     align-items: center;
-    gap: 6px;
-    min-width: 0;
-    flex: 1;
-  }
-
-  .sidebar-title-icon {
-    display: inline-flex;
-    align-items: center;
-    color: var(--text-secondary);
+    gap: 2px;
     flex-shrink: 0;
   }
 
+  .sidebar-mode-btn,
+  .sidebar-action-btn {
+    width: 22px;
+    height: 22px;
+  }
+
   .sidebar-title-text {
+    flex: 1;
+    min-width: 0;
     font-size: 11.5px;
     font-weight: 600;
     color: var(--text-primary);
@@ -191,11 +236,6 @@
     align-items: center;
     gap: 2px;
     flex-shrink: 0;
-  }
-
-  .sidebar-action-btn {
-    width: 22px;
-    height: 22px;
   }
 
   .sidebar-empty {

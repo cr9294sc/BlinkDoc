@@ -15,14 +15,36 @@ body,
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(
+    --font-ui,
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'Ubuntu',
+    'Noto Sans',
+    Roboto,
+    sans-serif
+  );
   -webkit-font-smoothing: antialiased;
   user-select: none;
   -webkit-user-select: none;
 }
 
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
 /* Light appearance tokens — WCAG AA >= 4.5:1 verified */
 .app-shell {
+  --font-ui:
+    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Ubuntu', 'Noto Sans', Roboto,
+    sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'JetBrains Mono', Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-ui);
   display: flex;
   flex-direction: column;
   width: 100vw;
@@ -33,9 +55,11 @@ body {
 
   --canvas-bg: #ffffff;
   --workspace-backdrop: #f4f4f6;
-  --glass-chrome-bg: rgba(245, 245, 247, 0.84);
-  --glass-toolbar-bg: rgba(250, 250, 252, 0.88);
-  --glass-floating-bg: rgba(255, 255, 255, 0.90);
+  --glass-chrome-bg: #f4f4f6;
+  --glass-toolbar-bg: #fafafa;
+  --glass-floating-bg: rgba(255, 255, 255, 0.92);
+  --word-paper-bg: #ffffff;
+  --word-paper-ink: #18181b;
   --text-primary: #18181b;
   --text-secondary: #52525b;
   --text-muted: #686873;
@@ -89,9 +113,11 @@ body {
 .app-shell.dark {
   --canvas-bg: #141417;
   --workspace-backdrop: #0e0e11;
-  --glass-chrome-bg: rgba(24, 24, 28, 0.82);
-  --glass-toolbar-bg: rgba(29, 29, 34, 0.86);
-  --glass-floating-bg: rgba(32, 32, 38, 0.88);
+  --glass-chrome-bg: #18181c;
+  --glass-toolbar-bg: #1d1d22;
+  --glass-floating-bg: rgba(32, 32, 38, 0.90);
+  --word-paper-bg: #e4e2dc;
+  --word-paper-ink: #1c1c1f;
   --text-primary: #f4f4f5;
   --text-secondary: #a1a1aa;
   --text-muted: #868690;
@@ -127,17 +153,13 @@ body {
   outline-offset: -2px;
 }
 
-/* Functional layer translucent glass materials (never applied to content canvas) */
+/* Docked chrome & toolbar use flat opaque surfaces to avoid WebView drag/scroll jank */
 .glass-chrome {
   background: var(--glass-chrome-bg);
-  backdrop-filter: blur(20px) saturate(1.35);
-  -webkit-backdrop-filter: blur(20px) saturate(1.35);
 }
 
 .glass-toolbar {
   background: var(--glass-toolbar-bg);
-  backdrop-filter: blur(20px) saturate(1.35);
-  -webkit-backdrop-filter: blur(20px) saturate(1.35);
 }
 
 .glass-floating {
@@ -148,8 +170,6 @@ body {
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .glass-chrome,
-  .glass-toolbar,
   .glass-floating {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;

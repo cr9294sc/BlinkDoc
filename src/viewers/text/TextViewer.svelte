@@ -97,8 +97,9 @@
   }
 
   $effect(() => {
-    if (tab.isLargeText && tab.filePath && tab.filePath !== loadedFilePath) {
-      loadedFilePath = tab.filePath;
+    const loadKey = `${tab.filePath ?? ''}:${tab.reloadVersion}`;
+    if (tab.isLargeText && tab.filePath && loadKey !== loadedFilePath) {
+      loadedFilePath = loadKey;
       untrack(() => loadInitialWindow(tab.filePath as string));
     }
   });

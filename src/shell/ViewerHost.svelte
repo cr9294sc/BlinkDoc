@@ -20,6 +20,7 @@
     onFilePathChange: (newPath: string) => void;
     onCursorChange: (position: CursorPosition) => void;
     onNotify: (message: string, variant?: 'success' | 'error') => void;
+    onOpenExport?: () => void;
   }
 
   let props: Props = $props();
@@ -81,6 +82,7 @@
       onFilePathChange={props.onFilePathChange}
       onCursorChange={props.onCursorChange}
       onNotify={props.onNotify}
+      onOpenExport={props.onOpenExport}
     />
   {:else}
     <div class="host-state">{t('loading_doc')}</div>

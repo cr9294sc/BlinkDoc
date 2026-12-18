@@ -1,8 +1,9 @@
 <script lang="ts">
   import Info from '@lucide/svelte/icons/info';
   import Lock from '@lucide/svelte/icons/lock';
-  import LockOpen from '@lucide/svelte/icons/lock-open';
   import Moon from '@lucide/svelte/icons/moon';
+  import PenLine from '@lucide/svelte/icons/pen-line';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Sun from '@lucide/svelte/icons/sun';
   import X from '@lucide/svelte/icons/x';
   import { getLocale, t } from '$lib/i18n/index.svelte';
@@ -25,6 +26,7 @@
     onLocaleChange: (locale: LocaleCode) => void;
     onOpenAbout: () => void;
     onSaveAsCopy: () => void;
+    onReloadFromDisk: () => void;
   }
 
   let {
@@ -38,6 +40,7 @@
     onLocaleChange,
     onOpenAbout,
     onSaveAsCopy,
+    onReloadFromDisk,
   }: Props = $props();
 
   let isCompatPopoverOpen = $state(false);
@@ -115,10 +118,21 @@
         {#if isReadOnly}
           <Lock size={STATUS_ICON_SIZE_PX} strokeWidth={1.9} />
         {:else}
-          <LockOpen size={STATUS_ICON_SIZE_PX} strokeWidth={1.9} />
+          <PenLine size={STATUS_ICON_SIZE_PX} strokeWidth={1.9} />
         {/if}
         <span>{readOnlyLabel}</span>
       </button>
+
+      {#if activeTab.hasExternalModification}
+        <button
+          class="status-pill warn"
+          onclick={onReloadFromDisk}
+          title={t('external_change_dirty')}
+        >
+          <RefreshCw size={STATUS_ICON_SIZE_PX} strokeWidth={1.9} />
+          <span>{t('external_change_dirty')}</span>
+        </button>
+      {/if}
 
       {#if isOfficeDocument}
         <button
