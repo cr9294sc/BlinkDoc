@@ -3,6 +3,7 @@
   import { untrack } from 'svelte';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
+  import { isTabReadOnly } from '$lib/state/tabs.svelte';
   import type { CursorPosition, DocumentTab } from '$lib/types/document';
   import type { ViewerHandle, ViewerId, ViewerProps } from '$lib/types/viewer';
   import { getViewerPlugin } from '$lib/viewers/registry';
@@ -17,7 +18,6 @@
     onDirtyChange: (isDirty: boolean) => void;
     onFilePathChange: (newPath: string) => void;
     onCursorChange: (position: CursorPosition) => void;
-    onRequestEditMode: (isEditing: boolean) => void;
     onNotify: (message: string, variant?: 'success' | 'error') => void;
   }
 
@@ -62,14 +62,14 @@
   });
 </script>
 
-<div class="viewer-host">
+<section class="viewer-host">
   {#if loadError}
     <div class="host-state error">{loadError}</div>
   {:else if props.tab && activeViewerComponent}
     {@const ActiveViewer = activeViewerComponent}
     <ActiveViewer
       tab={props.tab}
-      isEditing={props.tab.isEditing}
+      isReadOnly={isTabReadOnly(props.tab)}
       isDark={props.isDark}
       isWordWrapEnabled={props.isWordWrapEnabled}
       isInvisiblesVisible={props.isInvisiblesVisible}
@@ -78,30 +78,34 @@
       onDirtyChange={props.onDirtyChange}
       onFilePathChange={props.onFilePathChange}
       onCursorChange={props.onCursorChange}
-      onRequestEditMode={props.onRequestEditMode}
       onNotify={props.onNotify}
     />
   {:else}
     <div class="host-state">{t('loading_doc')}</div>
   {/if}
-</div>
+</section>
 
 <style>
   .viewer-host {
     flex: 1;
+    display: flex;
+    flex-direction: column;
     width: 100%;
+    min-width: 0;
+    min-height: 0;
     overflow: hidden;
     position: relative;
+    background: var(--canvas-bg);
   }
 
   .host-state {
     padding: 48px;
     text-align: center;
-    color: #94a3b8;
+    color: var(--text-muted);
     font-size: 13px;
   }
 
   .host-state.error {
-    color: #f87171;
+    color: var(--danger-color);
   }
 </style>

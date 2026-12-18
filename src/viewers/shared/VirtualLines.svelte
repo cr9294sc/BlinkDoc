@@ -80,8 +80,8 @@
       class:wrapped={isWordWrapEnabled}
       class:highlighted-line={absoluteIdx === activeMatchLineIndex}
     >
-      <span class="line-gutter">{startLineOffset + absoluteIdx + 1}</span>
-      <span class="line-body">{lineText}</span>
+      <span class="line-gutter tabular-nums">{startLineOffset + absoluteIdx + 1}</span>
+      <span class="line-body selectable-content">{lineText}</span>
     </div>
   {/each}
   <div style="height: {visibleRange.bottomSpacerPx}px;"></div>
@@ -97,14 +97,16 @@
   .virtual-lines-container {
     height: 100%;
     width: 100%;
+    min-width: 0;
+    min-height: 0;
     overflow: auto;
     padding: 10px 0;
     box-sizing: border-box;
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 13.5px;
     line-height: 22px;
-    background: var(--bg-color, #0b1120);
-    color: var(--text-color, #e2e8f0);
+    background: var(--canvas-bg);
+    color: var(--text-primary);
   }
 
   .code-line {
@@ -121,7 +123,7 @@
   }
 
   .code-line.highlighted-line {
-    background: rgba(56, 189, 248, 0.16);
+    background: var(--accent-soft);
   }
 
   .line-gutter {
@@ -129,7 +131,7 @@
     min-width: 58px;
     padding-right: 12px;
     text-align: right;
-    color: #64748b;
+    color: var(--text-muted);
     user-select: none;
     flex-shrink: 0;
   }
@@ -145,17 +147,17 @@
   }
 
   .load-more-btn {
-    background: var(--surface-secondary, #1e293b);
-    color: var(--text-color, #e2e8f0);
-    border: 1px solid var(--border-color, #334155);
-    border-radius: 6px;
+    background: var(--control-hover-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
     padding: 6px 16px;
     cursor: pointer;
     font-size: 12px;
   }
 
   .load-more-btn:hover {
-    border-color: #38bdf8;
-    color: #38bdf8;
+    border-color: var(--accent-color);
+    color: var(--accent-color);
   }
 </style>

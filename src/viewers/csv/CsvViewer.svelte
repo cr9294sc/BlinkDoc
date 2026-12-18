@@ -19,7 +19,7 @@
 
   let {
     tab,
-    isEditing,
+    isReadOnly,
     onRegisterHandle,
     onDirtyChange,
     onFilePathChange,
@@ -168,8 +168,8 @@
 </script>
 
 <div class="csv-viewer-root">
-  <div class="csv-toolbar">
-    <div class="csv-stats">
+  <div class="csv-toolbar glass-toolbar">
+    <div class="csv-stats tabular-nums">
       {#if currentPage}
         <span><strong>{currentPage.totalMatchedRows.toLocaleString()}</strong> {t('rows')}</span>
         <span>&bull;</span>
@@ -220,7 +220,7 @@
     <VirtualTable
       headers={currentPage.headers}
       rows={currentPage.rows}
-      isEditable={isEditing}
+      isEditable={!isReadOnly}
       patchedCells={pendingPatches}
       onCellCommit={handleCellCommit}
     />
@@ -231,10 +231,13 @@
   .csv-viewer-root {
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
     width: 100%;
     height: 100%;
-    background: var(--bg-color, #0f172a);
-    color: var(--text-color, #f8fafc);
+    background: var(--canvas-bg);
+    color: var(--text-primary);
   }
 
   .csv-toolbar {
@@ -242,9 +245,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 14px;
-    background: var(--surface-secondary, #1e293b);
-    border-bottom: 1px solid var(--border-color, #334155);
+    height: 32px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--border-subtle);
     font-size: 12px;
     flex-shrink: 0;
   }
@@ -257,26 +260,26 @@
   }
 
   .csv-search {
-    background: var(--bg-color, #0f172a);
-    color: var(--text-color, #f8fafc);
-    border: 1px solid var(--border-color, #475569);
-    border-radius: 5px;
-    padding: 4px 10px;
-    font-size: 12px;
-    width: 190px;
+    background: var(--canvas-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 3px 8px;
+    font-size: 11.5px;
+    width: 185px;
     outline: none;
   }
 
   .csv-search:focus {
-    border-color: #38bdf8;
+    border-color: var(--accent-color);
   }
 
   .page-btn {
-    background: var(--button-hover, #334155);
-    color: var(--text-color, #e2e8f0);
-    border: 1px solid var(--border-color, #475569);
+    background: var(--control-hover-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
     border-radius: 4px;
-    padding: 3px 8px;
+    padding: 2px 8px;
     font-size: 11px;
     cursor: pointer;
   }

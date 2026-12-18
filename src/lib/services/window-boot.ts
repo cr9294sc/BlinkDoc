@@ -22,27 +22,35 @@ export async function mountWindowLifecycle(options: {
     void options.onOpenFilePath(filePath);
   }).catch(() => () => {});
 
-  const appWindow = getCurrentWindow();
-  await appWindow
-    .onCloseRequested(async (event) => {
-      if (!options.shouldConfirmClose()) return;
-      event.preventDefault();
-      if (await confirmActionDialog(t('close_dirty_prompt'), t('unsaved'))) {
-        await appWindow.destroy();
-      }
-    })
-    .catch(() => {});
+  let appWindow: ReturnType<typeof getCurrentWindow> | null = null;
+  try {
+    appWindow = getCurrentWindow();
+  } catch {
+    appWindow = null;
+  }
 
-  await appWindow
-    .onDragDropEvent(async (event) => {
-      options.onDragHoverChange(
-        event.payload.type === 'enter' || event.payload.type === 'over',
-      );
-      if (event.payload.type === 'drop' && event.payload.paths?.length) {
-        await options.onOpenDroppedPaths(event.payload.paths);
-      }
-    })
-    .catch(() => {});
+  if (appWindow) {
+    await appWindow
+      .onCloseRequested(async (event) => {
+        if (!options.shouldConfirmClose()) return;
+        event.preventDefault();
+        if (await confirmActionDialog(t('close_dirty_prompt'), t('unsaved'))) {
+          await appWindow.destroy();
+        }
+      })
+      .catch(() => {});
+
+    await appWindow
+      .onDragDropEvent(async (event) => {
+        options.onDragHoverChange(
+          event.payload.type === 'enter' || event.payload.type === 'over',
+        );
+        if (event.payload.type === 'drop' && event.payload.paths?.length) {
+          await options.onOpenDroppedPaths(event.payload.paths);
+        }
+      })
+      .catch(() => {});
+  }
 
   return unlistenCli;
 }

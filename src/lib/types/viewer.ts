@@ -1,17 +1,7 @@
 import type { Component } from 'svelte';
 import type { CursorPosition, DocumentTab } from './document';
 
-export type ViewerId =
-  | 'text'
-  | 'markdown'
-  | 'csv'
-  | 'excel'
-  | 'word'
-  | 'pdf'
-  | 'json-tree'
-  | 'web-preview'
-  | 'env-inspector'
-  | 'log-analyzer';
+export type ViewerId = 'text' | 'markdown' | 'csv' | 'excel' | 'word' | 'pdf';
 
 export type SavePolicy = 'direct' | 'copy-only' | 'none';
 
@@ -26,7 +16,7 @@ export interface ViewerHandle {
 
 export interface ViewerProps {
   tab: DocumentTab;
-  isEditing: boolean;
+  isReadOnly: boolean;
   isDark: boolean;
   isWordWrapEnabled: boolean;
   isInvisiblesVisible: boolean;
@@ -35,7 +25,6 @@ export interface ViewerProps {
   onDirtyChange: (isDirty: boolean) => void;
   onFilePathChange: (newPath: string) => void;
   onCursorChange: (position: CursorPosition) => void;
-  onRequestEditMode: (isEditing: boolean) => void;
   onNotify: (message: string, variant?: 'success' | 'error') => void;
 }
 
@@ -47,11 +36,7 @@ export interface ViewerPlugin {
     | 'viewer_csv'
     | 'viewer_excel'
     | 'viewer_word'
-    | 'viewer_pdf'
-    | 'viewer_json_tree'
-    | 'viewer_web_preview'
-    | 'viewer_env_inspector'
-    | 'viewer_log_analyzer';
+    | 'viewer_pdf';
   extensions: readonly string[];
   isDefaultForExtensions: readonly string[];
   supportsEdit: boolean;

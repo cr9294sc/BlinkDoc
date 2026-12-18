@@ -1,6 +1,9 @@
 import type { ViewerId, ViewerPlugin } from '$lib/types/viewer';
 
-function withViewerDefaults(plugin: Omit<ViewerPlugin, 'supportsEdit' | 'savePolicy'> & Partial<Pick<ViewerPlugin, 'supportsEdit' | 'savePolicy'>>): ViewerPlugin {
+function withViewerDefaults(
+  plugin: Omit<ViewerPlugin, 'supportsEdit' | 'savePolicy'> &
+    Partial<Pick<ViewerPlugin, 'supportsEdit' | 'savePolicy'>>,
+): ViewerPlugin {
   return {
     supportsEdit: false,
     savePolicy: 'none',
@@ -42,7 +45,7 @@ export const VIEWER_REGISTRY: Readonly<Record<ViewerId, ViewerPlugin>> = Object.
     extensions: ['xlsx', 'xls', 'xlsm', 'xlsb', 'ods'],
     isDefaultForExtensions: ['xlsx', 'xls', 'xlsm', 'xlsb', 'ods'],
     supportsEdit: true,
-    savePolicy: 'copy-only',
+    savePolicy: 'direct',
     load: () => import('../../viewers/excel/ExcelViewer.svelte'),
   }),
   word: withViewerDefaults({
@@ -51,7 +54,7 @@ export const VIEWER_REGISTRY: Readonly<Record<ViewerId, ViewerPlugin>> = Object.
     extensions: ['docx', 'doc', 'rtf'],
     isDefaultForExtensions: ['docx', 'doc', 'rtf'],
     supportsEdit: true,
-    savePolicy: 'copy-only',
+    savePolicy: 'direct',
     load: () => import('../../viewers/word/WordViewer.svelte'),
   }),
   pdf: withViewerDefaults({
@@ -62,42 +65,6 @@ export const VIEWER_REGISTRY: Readonly<Record<ViewerId, ViewerPlugin>> = Object.
     supportsEdit: false,
     savePolicy: 'copy-only',
     load: () => import('../../viewers/pdf/PdfViewer.svelte'),
-  }),
-  'json-tree': withViewerDefaults({
-    id: 'json-tree',
-    labelKey: 'viewer_json_tree',
-    extensions: ['json', 'yaml', 'yml'],
-    isDefaultForExtensions: ['json', 'yaml', 'yml'],
-    supportsEdit: false,
-    savePolicy: 'none',
-    load: () => import('../../viewers/extras/JsonTreeViewer.svelte'),
-  }),
-  'web-preview': withViewerDefaults({
-    id: 'web-preview',
-    labelKey: 'viewer_web_preview',
-    extensions: ['html', 'htm', 'svg'],
-    isDefaultForExtensions: ['html', 'htm', 'svg'],
-    supportsEdit: false,
-    savePolicy: 'none',
-    load: () => import('../../viewers/extras/WebPreviewViewer.svelte'),
-  }),
-  'env-inspector': withViewerDefaults({
-    id: 'env-inspector',
-    labelKey: 'viewer_env_inspector',
-    extensions: ['env', 'ini', 'conf'],
-    isDefaultForExtensions: ['env', 'ini', 'conf'],
-    supportsEdit: false,
-    savePolicy: 'none',
-    load: () => import('../../viewers/extras/EnvInspectorViewer.svelte'),
-  }),
-  'log-analyzer': withViewerDefaults({
-    id: 'log-analyzer',
-    labelKey: 'viewer_log_analyzer',
-    extensions: ['log'],
-    isDefaultForExtensions: ['log'],
-    supportsEdit: false,
-    savePolicy: 'none',
-    load: () => import('../../viewers/extras/LogAnalyzerViewer.svelte'),
   }),
 });
 

@@ -7,7 +7,7 @@
 
   let {
     tab,
-    isEditing,
+    isReadOnly,
     isDark,
     isWordWrapEnabled,
     isInvisiblesVisible,
@@ -18,7 +18,9 @@
 
   let renderedHtml = $state('');
   let editorPaneComponent = $state<Component<any> | null>(null);
-  let editorPaneHandle = $state<{ triggerSearch: () => void; triggerGotoLine: () => void } | null>(null);
+  let editorPaneHandle = $state<{ triggerSearch: () => void; triggerGotoLine: () => void } | null>(
+    null,
+  );
   let previewContainer = $state<HTMLDivElement | null>(null);
   let findBarRef = $state<{ focusInput?: () => Promise<void> } | null>(null);
 
@@ -61,8 +63,8 @@
   }
 
   $effect(() => {
-    if (!isEditing) {
-      const currentText = tab.content;
+    const currentText = tab.content;
+    if (isReadOnly) {
       untrack(() => renderMarkdown(currentText));
     } else {
       untrack(() => ensureEditorLoaded());
@@ -72,7 +74,7 @@
   $effect(() => {
     onRegisterHandle({
       triggerSearch: () => {
-        if (isEditing && editorPaneHandle) {
+        if (!isReadOnly && editorPaneHandle) {
           editorPaneHandle.triggerSearch();
           return;
         }
@@ -91,7 +93,7 @@
 </script>
 
 <div class="markdown-viewer-root">
-  {#if isEditing && editorPaneComponent}
+  {#if !isReadOnly && editorPaneComponent}
     {@const ActiveCodeMirror = editorPaneComponent}
     <ActiveCodeMirror
       content={tab.content}
@@ -101,7 +103,9 @@
       {isInvisiblesVisible}
       {onContentChange}
       {onCursorChange}
-      onRegisterPaneHandle={(handle: { triggerSearch: () => void; triggerGotoLine: () => void } | null) => (editorPaneHandle = handle)}
+      onRegisterPaneHandle={(
+        handle: { triggerSearch: () => void; triggerGotoLine: () => void } | null,
+      ) => (editorPaneHandle = handle)}
     />
   {:else}
     <FindBar
@@ -130,7 +134,7 @@
       {#if !tab.content.trim()}
         <p class="empty-note">{t('empty_doc')}</p>
       {:else}
-        <article class="markdown-body">{@html renderedHtml}</article>
+        <article class="markdown-body selectable-content">{@html renderedHtml}</article>
       {/if}
     </div>
   {/if}
@@ -139,9 +143,13 @@
 <style>
   .markdown-viewer-root {
     position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
     width: 100%;
     height: 100%;
     overflow: hidden;
+    background: var(--canvas-bg);
   }
 
   .markdown-scroll {
@@ -152,7 +160,7 @@
 
   .empty-note {
     text-align: center;
-    color: #64748b;
+    color: var(--text-muted);
     margin-top: 64px;
   }
 </style>

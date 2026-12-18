@@ -15,10 +15,17 @@ interface PersistedPreferences {
   recentDocuments: RecentDocument[];
 }
 
+function detectSystemThemePreference(): ThemePreference {
+  if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: light)').matches) {
+    return 'light';
+  }
+  return 'dark';
+}
+
 function createDefaultPreferences(): PersistedPreferences {
   return {
     version: PREFERENCES_SCHEMA_VERSION,
-    theme: 'dark',
+    theme: detectSystemThemePreference(),
     locale: getLocale(),
     isWordWrapEnabled: false,
     isInvisiblesVisible: false,

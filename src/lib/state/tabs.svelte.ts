@@ -12,7 +12,7 @@ import {
   saveDocumentDialog,
   saveTextDocument,
 } from '$lib/services/ipc';
-import type { DocumentTab } from '$lib/types/document';
+import type { DocumentTab, ReadOnlyReason } from '$lib/types/document';
 import type { ViewerHandle, ViewerId } from '$lib/types/viewer';
 import { getDefaultViewerId, getViewerPlugin } from '$lib/viewers/registry';
 import { recordRecentDocument } from './preferences.svelte';
@@ -55,9 +55,10 @@ function createBlankTab(overrides?: Partial<DocumentTab>): DocumentTab {
     fileSizeBytes: 0,
     isLargeText: false,
     isBinaryDocument: false,
+    isFileReadOnly: false,
+    isUserLocked: false,
     isDirty: false,
     isPinned: false,
-    isEditing: false,
     viewerId: 'text',
     lineEnding: 'CRLF',
     encoding: 'UTF-8',
@@ -74,6 +75,22 @@ function isBlankReusableTab(candidate: DocumentTab | undefined): candidate is Do
       candidate.content === '' &&
       !candidate.binaryBytes,
   );
+}
+
+export function getTabReadOnlyReason(tab: DocumentTab | undefined): ReadOnlyReason | null {
+  if (!tab) return null;
+  if (tab.viewerId === 'pdf') return 'pdf';
+  if (tab.isLargeText) return 'large-file';
+  if (tab.viewerId === 'word' && (tab.extension === 'doc' || tab.extension === 'rtf')) {
+    return 'legacy-binary';
+  }
+  if (tab.isFileReadOnly) return 'permission-denied';
+  if (tab.isUserLocked) return 'user-locked';
+  return null;
+}
+
+export function isTabReadOnly(tab: DocumentTab | undefined): boolean {
+  return getTabReadOnlyReason(tab) !== null;
 }
 
 export function getTabs(): DocumentTab[] {
@@ -178,22 +195,33 @@ export function setTabViewer(viewerId: ViewerId): void {
   const current = getActiveTab();
   if (!current) return;
   current.viewerId = viewerId;
-  current.isEditing = false;
 }
 
-export function setTabEditMode(isEditing: boolean): void {
+export function toggleTabUserLock(): void {
   const current = getActiveTab();
   if (!current) return;
-  const plugin = getViewerPlugin(current.viewerId);
-  if (isEditing && (!plugin.supportsEdit || current.isLargeText)) {
+  const reason = getTabReadOnlyReason(current);
+  const isObjectiveReadOnly =
+    reason === 'pdf' ||
+    reason === 'large-file' ||
+    reason === 'legacy-binary' ||
+    reason === 'permission-denied';
+  if (isObjectiveReadOnly) {
+    const labelKeyMap: Record<Exclude<ReadOnlyReason, 'user-locked'>, Parameters<typeof t>[0]> = {
+      pdf: 'readonly_pdf',
+      'large-file': 'readonly_large',
+      'legacy-binary': 'readonly_legacy',
+      'permission-denied': 'readonly_permission',
+    };
+    showToast(t(labelKeyMap[reason]), 'error');
     return;
   }
-  current.isEditing = isEditing;
+  current.isUserLocked = !current.isUserLocked;
 }
 
 export function updateTabTextContent(newContent: string): void {
   const current = getActiveTab();
-  if (!current) return;
+  if (!current || isTabReadOnly(current)) return;
   current.content = newContent;
   current.isDirty = current.content !== current.originalContent;
 }
@@ -211,12 +239,13 @@ export function updateTabFilePath(newPath: string): void {
   current.filePath = newPath;
   current.title = getFileName(newPath) || current.title;
   current.extension = getFileExtension(newPath);
+  current.isFileReadOnly = false;
   recordRecentDocument(newPath);
 }
 
 export function toggleTabLineEnding(): void {
   const current = getActiveTab();
-  if (!current || current.isBinaryDocument || current.isLargeText) return;
+  if (!current || current.isBinaryDocument || isTabReadOnly(current)) return;
   if (current.lineEnding === 'CRLF') {
     current.content = current.content.replace(/\r\n/g, '\n');
     current.lineEnding = 'LF';
@@ -243,7 +272,8 @@ export async function openDocumentByPath(filePath: string): Promise<void> {
     let binaryBytes: Uint8Array | null = null;
 
     if (isBinary) {
-      binaryBytes = extension === 'xlsx' || extension === 'xls' ? null : await fetchBinaryDocument(filePath);
+      binaryBytes =
+        extension === 'xlsx' || extension === 'xls' ? null : await fetchBinaryDocument(filePath);
     } else if (!probe.isLargeText) {
       content = await fetchTextDocument(filePath);
     }
@@ -259,8 +289,9 @@ export async function openDocumentByPath(filePath: string): Promise<void> {
       fileSizeBytes: probe.fileSizeBytes,
       isLargeText: probe.isLargeText,
       isBinaryDocument: isBinary,
+      isFileReadOnly: Boolean(probe.isReadOnly),
+      isUserLocked: false,
       isDirty: false,
-      isEditing: false,
       viewerId: getDefaultViewerId(extension),
       lineEnding: probe.lineEnding,
     };
@@ -316,6 +347,8 @@ export async function openDroppedFiles(files: FileList | string[]): Promise<void
       extension,
       fileSizeBytes: entry.size,
       isBinaryDocument: isBinary,
+      isFileReadOnly: false,
+      isUserLocked: false,
       viewerId: getDefaultViewerId(extension),
       lineEnding: content.includes('\r\n') ? 'CRLF' : 'LF',
     });
@@ -329,6 +362,12 @@ export async function saveActiveTab(options?: { saveAsCopy?: boolean }): Promise
   if (!current) return;
   const saveAsCopy = options?.saveAsCopy ?? false;
 
+  const plugin = getViewerPlugin(current.viewerId);
+  if (!saveAsCopy && isTabReadOnly(current) && plugin.supportsEdit) {
+    showToast(t('read_only'), 'error');
+    return;
+  }
+
   if (activeViewerHandle?.save) {
     const handled = await activeViewerHandle.save({ saveAsCopy });
     if (handled) return;
@@ -336,7 +375,8 @@ export async function saveActiveTab(options?: { saveAsCopy?: boolean }): Promise
 
   let targetPath = saveAsCopy ? null : current.filePath;
   if (!targetPath) {
-    const defaultName = current.filePath || `${toSafeFileBaseName(current.title)}.${current.extension || 'txt'}`;
+    const defaultName =
+      current.filePath || `${toSafeFileBaseName(current.title)}.${current.extension || 'txt'}`;
     targetPath = await saveDocumentDialog({
       title: saveAsCopy ? t('save_copy') : t('save'),
       defaultPath: defaultName,

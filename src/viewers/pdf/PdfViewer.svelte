@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
+  import { ChevronLeft, ChevronRight, Minus, Plus, Printer, RotateCw } from '@lucide/svelte';
   import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
@@ -200,22 +201,62 @@
 </script>
 
 <div class="pdf-viewer-root">
-  <div class="pdf-toolbar">
+  <div class="pdf-toolbar glass-toolbar">
     <div class="toolbar-group">
-      <button class="tool-btn" disabled={currentPage <= 1} onclick={() => { currentPage -= 1; renderCurrentPage(); }}>◀</button>
-      <span class="page-readout">{currentPage} {t('of')} {totalPages}</span>
-      <button class="tool-btn" disabled={currentPage >= totalPages} onclick={() => { currentPage += 1; renderCurrentPage(); }}>▶</button>
+      <button
+        class="ghost-btn"
+        disabled={currentPage <= 1}
+        onclick={() => { currentPage -= 1; renderCurrentPage(); }}
+        aria-label={t('prev')}
+      >
+        <ChevronLeft size={14} strokeWidth={1.9} />
+      </button>
+      <span class="page-readout tabular-nums">{currentPage} {t('of')} {totalPages}</span>
+      <button
+        class="ghost-btn"
+        disabled={currentPage >= totalPages}
+        onclick={() => { currentPage += 1; renderCurrentPage(); }}
+        aria-label={t('next')}
+      >
+        <ChevronRight size={14} strokeWidth={1.9} />
+      </button>
     </div>
     <div class="toolbar-group">
-      <button class="tool-btn" onclick={() => { zoomScale = Math.max(MIN_ZOOM_SCALE, Math.round((zoomScale - ZOOM_STEP) * 10) / 10); renderCurrentPage(); }}>-</button>
-      <span class="zoom-readout">{Math.round(zoomScale * 100)}%</span>
-      <button class="tool-btn" onclick={() => { zoomScale = Math.min(MAX_ZOOM_SCALE, Math.round((zoomScale + ZOOM_STEP) * 10) / 10); renderCurrentPage(); }}>+</button>
-      <button class="tool-btn" onclick={fitWidth}>{t('fit_width')}</button>
-      <button class="tool-btn" onclick={fitPage}>{t('fit_page')}</button>
-      <button class="tool-btn" onclick={() => { rotationDegrees = (rotationDegrees + 90) % 360; renderCurrentPage(); }}>↻ {t('rotate')}</button>
+      <button
+        class="ghost-btn"
+        onclick={() => { zoomScale = Math.max(MIN_ZOOM_SCALE, Math.round((zoomScale - ZOOM_STEP) * 10) / 10); renderCurrentPage(); }}
+        aria-label="Zoom out"
+      >
+        <Minus size={14} strokeWidth={1.85} />
+      </button>
+      <span class="zoom-readout tabular-nums">{Math.round(zoomScale * 100)}%</span>
+      <button
+        class="ghost-btn"
+        onclick={() => { zoomScale = Math.min(MAX_ZOOM_SCALE, Math.round((zoomScale + ZOOM_STEP) * 10) / 10); renderCurrentPage(); }}
+        aria-label="Zoom in"
+      >
+        <Plus size={14} strokeWidth={1.85} />
+      </button>
+      <button class="tool-pill-btn" onclick={fitWidth}>{t('fit_width')}</button>
+      <button class="tool-pill-btn" onclick={fitPage}>{t('fit_page')}</button>
+      <button
+        class="ghost-btn"
+        onclick={() => { rotationDegrees = (rotationDegrees + 90) % 360; renderCurrentPage(); }}
+        title={t('rotate')}
+        aria-label={t('rotate')}
+      >
+        <RotateCw size={14} strokeWidth={1.8} />
+      </button>
     </div>
     <div class="toolbar-group">
-      <button class="tool-btn" onclick={() => pdfDocument && printPdfDocument({ pdfDoc: pdfDocument, title: tab.title, rotationDegrees })}>🖨️ {t('print')}</button>
+      <button
+        class="ghost-btn"
+        onclick={() => pdfDocument && printPdfDocument({ pdfDoc: pdfDocument, title: tab.title, rotationDegrees })}
+        title={t('print')}
+        aria-label={t('print')}
+      >
+        <Printer size={14} strokeWidth={1.8} />
+      </button>
     </div>
   </div>
 
@@ -252,23 +293,42 @@
 </div>
 
 <style>
-  .pdf-viewer-root { display: flex; flex-direction: column; width: 100%; height: 100%; background: #0b1120; }
+  .pdf-viewer-root {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    background: var(--workspace-backdrop);
+  }
   .pdf-toolbar {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 7px 14px; background: var(--surface-secondary, #1e293b);
-    border-bottom: 1px solid var(--border-color, #334155); flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    height: 32px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
   }
-  .toolbar-group { display: flex; align-items: center; gap: 6px; }
-  .tool-btn {
-    background: var(--button-hover, #334155); color: var(--text-color, #e2e8f0);
-    border: 1px solid var(--border-color, #475569); border-radius: 4px;
-    padding: 3px 9px; font-size: 12px; cursor: pointer;
+  .toolbar-group { display: flex; align-items: center; gap: 4px; }
+  .tool-pill-btn {
+    background: var(--control-hover-bg);
+    color: var(--text-secondary);
+    border: none;
+    border-radius: 5px;
+    height: 22px;
+    padding: 0 8px;
+    font-size: 11px;
+    cursor: pointer;
   }
-  .tool-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-  .page-readout, .zoom-readout { font-size: 12px; color: #94a3b8; min-width: 52px; text-align: center; }
-  .pdf-viewport { position: relative; flex: 1; overflow: auto; padding: 20px; }
+  .tool-pill-btn:hover { background: var(--control-active-bg); color: var(--text-primary); }
+  .page-readout, .zoom-readout { font-size: 11.5px; color: var(--text-secondary); min-width: 48px; text-align: center; }
+  .pdf-viewport { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 20px; }
   .canvas-stage { display: flex; justify-content: center; }
-  canvas { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); background: #fff; }
-  .state-message { padding: 48px; text-align: center; color: #94a3b8; }
-  .state-message.error { color: #f87171; }
+  canvas { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25); background: #fff; border-radius: 4px; }
+  .state-message { padding: 48px; text-align: center; color: var(--text-muted); }
+  .state-message.error { color: var(--danger-color); }
 </style>

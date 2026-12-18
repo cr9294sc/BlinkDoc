@@ -1,7 +1,9 @@
 use crate::error::{AppError, ErrorCode};
 use crate::io::{validate_existing_file, BINARY_PROBE_BYTES, MAX_FULL_TEXT_BYTES};
 use serde::Serialize;
-use std::fs::File;
+use std::fs::{File, Metadata};
+#[cfg(unix)]
+use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
@@ -12,6 +14,7 @@ pub struct FileProbe {
     pub file_size_bytes: u64,
     pub is_binary: bool,
     pub is_large_text: bool,
+    pub is_read_only: bool,
     pub line_ending: &'static str,
     pub estimated_lines: usize,
 }
@@ -42,6 +45,7 @@ fn probe_existing_file(valid_path: &Path, raw_path: &str) -> Result<FileProbe, A
 
     let is_binary = has_binary_bytes(sample_slice);
     let is_large_text = !is_binary && file_size_bytes > MAX_FULL_TEXT_BYTES;
+    let is_read_only = is_file_read_only(valid_path, &metadata);
     let line_ending = detect_line_ending(sample_slice);
     let estimated_lines = if is_binary {
         0
@@ -56,9 +60,25 @@ fn probe_existing_file(valid_path: &Path, raw_path: &str) -> Result<FileProbe, A
         file_size_bytes,
         is_binary,
         is_large_text,
+        is_read_only,
         line_ending,
         estimated_lines,
     })
+}
+
+fn is_file_read_only(path: &Path, metadata: &Metadata) -> bool {
+    if metadata.permissions().readonly() {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        return OpenOptions::new().write(true).open(path).is_err();
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 fn detect_line_ending(sample: &[u8]) -> &'static str {
@@ -106,8 +126,25 @@ mod tests {
         let text_probe = probe_file_path(text_path.to_str().expect("utf8")).expect("probe text");
         assert!(!text_probe.is_binary);
         assert!(!text_probe.is_large_text);
+        assert!(!text_probe.is_read_only);
         assert_eq!(text_probe.line_ending, "CRLF");
         assert_eq!(text_probe.estimated_lines, 3);
+
+        let readonly_path = dir.path().join("readonly.txt");
+        std::fs::write(&readonly_path, "locked content").expect("write readonly");
+        let mut perms = std::fs::metadata(&readonly_path)
+            .expect("readonly meta")
+            .permissions();
+        perms.set_readonly(true);
+        std::fs::set_permissions(&readonly_path, perms).expect("set readonly");
+        let readonly_probe =
+            probe_file_path(readonly_path.to_str().expect("utf8")).expect("probe readonly");
+        assert!(readonly_probe.is_read_only);
+        let mut restore_perms = std::fs::metadata(&readonly_path)
+            .expect("restore meta")
+            .permissions();
+        restore_perms.set_readonly(false);
+        std::fs::set_permissions(&readonly_path, restore_perms).expect("restore writable");
 
         let bin_path = dir.path().join("sample.bin");
         std::fs::write(&bin_path, [0x25, 0x50, 0x44, 0x46, 0x00, 0x01]).expect("write bin");

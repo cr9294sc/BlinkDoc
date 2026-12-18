@@ -11,7 +11,7 @@
 
   let {
     tab,
-    isEditing,
+    isReadOnly,
     isDark,
     isWordWrapEnabled,
     isInvisiblesVisible,
@@ -28,9 +28,13 @@
     isInvisiblesVisible: boolean;
     onContentChange: (next: string) => void;
     onCursorChange: typeof onCursorChange;
-    onRegisterPaneHandle?: (handle: { triggerSearch: () => void; triggerGotoLine: () => void } | null) => void;
+    onRegisterPaneHandle?: (
+      handle: { triggerSearch: () => void; triggerGotoLine: () => void } | null,
+    ) => void;
   }> | null>(null);
-  let editorPaneHandle = $state<{ triggerSearch: () => void; triggerGotoLine: () => void } | null>(null);
+  let editorPaneHandle = $state<{ triggerSearch: () => void; triggerGotoLine: () => void } | null>(
+    null,
+  );
   let virtualLinesRef = $state<{ scrollToLineIndex?: (idx: number) => void } | null>(null);
   let findBarRef = $state<{ focusInput?: () => Promise<void> } | null>(null);
 
@@ -43,6 +47,8 @@
   let activeMatchIdx = $state(0);
 
   const runWindowLoad = createLatestOnly();
+
+  let isDirectEditable = $derived(!isReadOnly && !tab.isLargeText);
 
   let readOnlyLines = $derived.by(() => {
     if (tab.isLargeText) return windowedLines;
@@ -62,7 +68,7 @@
   });
 
   let activeMatchLine = $derived(
-    matchedLineIndices.length > 0 ? matchedLineIndices[activeMatchIdx] ?? -1 : -1,
+    matchedLineIndices.length > 0 ? (matchedLineIndices[activeMatchIdx] ?? -1) : -1,
   );
 
   async function loadInitialWindow(filePath: string): Promise<void> {
@@ -110,7 +116,7 @@
   });
 
   $effect(() => {
-    if (isEditing && !tab.isLargeText) {
+    if (isDirectEditable) {
       untrack(() => ensureEditorLoaded());
     }
   });
@@ -118,7 +124,7 @@
   $effect(() => {
     onRegisterHandle({
       triggerSearch: () => {
-        if (isEditing && editorPaneHandle) {
+        if (isDirectEditable && editorPaneHandle) {
           editorPaneHandle.triggerSearch();
           return;
         }
@@ -138,7 +144,7 @@
 </script>
 
 <div class="text-viewer-root">
-  {#if isEditing && !tab.isLargeText && editorPaneComponent}
+  {#if isDirectEditable && editorPaneComponent}
     {@const ActiveCodeMirror = editorPaneComponent}
     <ActiveCodeMirror
       content={tab.content}
@@ -185,8 +191,12 @@
 <style>
   .text-viewer-root {
     position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
     width: 100%;
     height: 100%;
     overflow: hidden;
+    background: var(--canvas-bg);
   }
 </style>

@@ -3,24 +3,48 @@ export async function buildPatchedWorkbookBytes(options: {
   sheetPatches: ReadonlyMap<string, ReadonlyMap<string, string>>;
 }): Promise<Uint8Array> {
   const XLSX = await import('xlsx');
-  const workbook = XLSX.read(options.sourceBytes, { type: 'array' });
+  const workbook = XLSX.read(options.sourceBytes, { type: 'array', cellFormula: true });
 
   for (const [sheetName, cellMap] of options.sheetPatches.entries()) {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) continue;
-    const matrix = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1, defval: '' });
+
+    const currentRange = sheet['!ref']
+      ? XLSX.utils.decode_range(sheet['!ref'])
+      : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } };
 
     for (const [coordKey, nextValue] of cellMap.entries()) {
       const [rowStr, colStr] = coordKey.split(':');
-      const rowIdx = Number(rowStr);
-      const colIdx = Number(colStr);
-      if (Number.isNaN(rowIdx) || Number.isNaN(colIdx)) continue;
-      while (matrix.length <= rowIdx) matrix.push([]);
-      while (matrix[rowIdx].length <= colIdx) matrix[rowIdx].push('');
-      matrix[rowIdx][colIdx] = nextValue;
+      const rowOffset = Number(rowStr);
+      const colOffset = Number(colStr);
+      if (Number.isNaN(rowOffset) || Number.isNaN(colOffset)) continue;
+
+      const targetRow = currentRange.s.r + rowOffset;
+      const targetCol = currentRange.s.c + colOffset;
+      const cellAddress = XLSX.utils.encode_cell({ r: targetRow, c: targetCol });
+
+      const numericCandidate = nextValue.trim() !== '' ? Number(nextValue) : Number.NaN;
+      const existingCell = sheet[cellAddress] as Record<string, unknown> | undefined;
+
+      if (nextValue.startsWith('=')) {
+        sheet[cellAddress] = { ...(existingCell ?? {}), t: 'n', f: nextValue.slice(1) };
+      } else if (!Number.isNaN(numericCandidate) && Number.isFinite(numericCandidate)) {
+        const nextCell: Record<string, unknown> = { ...(existingCell ?? {}), t: 'n', v: numericCandidate };
+        delete nextCell.f;
+        delete nextCell.w;
+        sheet[cellAddress] = nextCell;
+      } else {
+        const nextCell: Record<string, unknown> = { ...(existingCell ?? {}), t: 's', v: nextValue };
+        delete nextCell.f;
+        delete nextCell.w;
+        sheet[cellAddress] = nextCell;
+      }
+
+      if (targetRow > currentRange.e.r) currentRange.e.r = targetRow;
+      if (targetCol > currentRange.e.c) currentRange.e.c = targetCol;
     }
 
-    workbook.Sheets[sheetName] = XLSX.utils.aoa_to_sheet(matrix);
+    sheet['!ref'] = XLSX.utils.encode_range(currentRange);
   }
 
   const output = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });

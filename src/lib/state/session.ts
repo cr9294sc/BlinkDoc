@@ -2,7 +2,7 @@ import { getFileExtension, getFileName } from '$lib/common/file-path';
 import { fetchBinaryDocument, fetchFileProbe, fetchTextDocument } from '$lib/services/ipc';
 import type { DocumentTab } from '$lib/types/document';
 import type { ViewerId } from '$lib/types/viewer';
-import { getDefaultViewerId } from '$lib/viewers/registry';
+import { getDefaultViewerId, VIEWER_REGISTRY } from '$lib/viewers/registry';
 
 const SESSION_STORAGE_KEY = 'blinkdoc-session-v1';
 const MAX_SESSION_TEXT_CHARS = 500_000;
@@ -43,6 +43,13 @@ export function persistSessionSnapshot(tabs: DocumentTab[], activeTabId: string)
   }
 }
 
+function normalizeRestoredViewerId(candidate: string | undefined, extension: string): ViewerId {
+  if (candidate && candidate in VIEWER_REGISTRY) {
+    return candidate as ViewerId;
+  }
+  return getDefaultViewerId(extension);
+}
+
 export async function restoreSessionSnapshot(
   createTabFromSnapshot: (fields: Partial<DocumentTab>) => DocumentTab,
 ): Promise<{ tabs: DocumentTab[]; activeTabId: string } | null> {
@@ -79,8 +86,10 @@ export async function restoreSessionSnapshot(
               fileSizeBytes: probe.fileSizeBytes,
               isLargeText: probe.isLargeText,
               isBinaryDocument: isBinary,
+              isFileReadOnly: Boolean(probe.isReadOnly),
+              isUserLocked: false,
               isPinned: saved.isPinned,
-              viewerId: saved.viewerId || getDefaultViewerId(ext),
+              viewerId: normalizeRestoredViewerId(saved.viewerId, ext),
               lineEnding: probe.lineEnding,
             }),
           );
@@ -97,7 +106,7 @@ export async function restoreSessionSnapshot(
             extension: saved.extension,
             isDirty: saved.isDirty,
             isPinned: saved.isPinned,
-            viewerId: saved.viewerId || 'text',
+            viewerId: normalizeRestoredViewerId(saved.viewerId, saved.extension),
           }),
         );
       }

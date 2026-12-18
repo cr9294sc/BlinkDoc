@@ -1,11 +1,8 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import { closeBrackets } from '@codemirror/autocomplete';
-  import { foldGutter, bracketMatching } from '@codemirror/language';
   import {
     closeSearchPanel,
     gotoLine,
-    highlightSelectionMatches,
     openSearchPanel,
     search,
     searchKeymap,
@@ -64,11 +61,7 @@
       extensions: [
         basicSetup,
         EditorState.allowMultipleSelections.of(true),
-        bracketMatching(),
-        closeBrackets(),
-        foldGutter(),
         search({ top: true }),
-        highlightSelectionMatches(),
         keymap.of(searchKeymap),
         languageConf.of(initialLang),
         themeConf.of(isDark ? oneDark : []),
@@ -95,10 +88,26 @@
         EditorView.theme({
           '&': {
             height: '100%',
-            fontSize: '14px',
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+            fontSize: '13.5px',
+            backgroundColor: 'var(--canvas-bg)',
+            color: 'var(--text-primary)',
+            fontFamily:
+              'ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace',
           },
-          '.cm-content': { padding: '14px 18px' },
+          '.cm-gutters': {
+            backgroundColor: 'var(--canvas-bg)',
+            color: 'var(--text-muted)',
+            borderRight: '1px solid var(--border-subtle)',
+          },
+          '.cm-activeLineGutter': {
+            backgroundColor: 'var(--control-hover-bg)',
+            color: 'var(--text-primary)',
+          },
+          '.cm-content': {
+            padding: '14px 18px',
+            userSelect: 'text',
+            webkitUserSelect: 'text',
+          },
           '.cm-scroller': { overflow: 'auto' },
         }),
       ],
@@ -123,25 +132,25 @@
   });
 
   $effect(() => {
-    if (editorView) {
-      editorView.dispatch({ effects: themeConf.reconfigure(isDark ? oneDark : []) });
-    }
+    const darkEnabled = isDark;
+    if (!editorView) return;
+    editorView.dispatch({ effects: themeConf.reconfigure(darkEnabled ? oneDark : []) });
   });
 
   $effect(() => {
-    if (editorView) {
-      editorView.dispatch({
-        effects: wordWrapConf.reconfigure(isWordWrapEnabled ? EditorView.lineWrapping : []),
-      });
-    }
+    const wrapEnabled = isWordWrapEnabled;
+    if (!editorView) return;
+    editorView.dispatch({
+      effects: wordWrapConf.reconfigure(wrapEnabled ? EditorView.lineWrapping : []),
+    });
   });
 
   $effect(() => {
-    if (editorView) {
-      editorView.dispatch({
-        effects: invisiblesConf.reconfigure(isInvisiblesVisible ? highlightWhitespace() : []),
-      });
-    }
+    const invisiblesOn = isInvisiblesVisible;
+    if (!editorView) return;
+    editorView.dispatch({
+      effects: invisiblesConf.reconfigure(invisiblesOn ? highlightWhitespace() : []),
+    });
   });
 
   $effect(() => {
@@ -157,20 +166,24 @@
   });
 
   $effect(() => {
-    if (editorView && content !== editorView.state.doc.toString()) {
+    const nextDoc = content;
+    if (!editorView) return;
+    if (nextDoc !== editorView.state.doc.toString()) {
       editorView.dispatch({
-        changes: { from: 0, to: editorView.state.doc.length, insert: content },
+        changes: { from: 0, to: editorView.state.doc.length, insert: nextDoc },
       });
     }
   });
 </script>
 
-<div bind:this={editorHost} class="codemirror-host"></div>
+<div bind:this={editorHost} class="codemirror-host selectable-content"></div>
 
 <style>
   .codemirror-host {
     width: 100%;
     height: 100%;
+    min-width: 0;
+    min-height: 0;
     overflow: hidden;
   }
 </style>

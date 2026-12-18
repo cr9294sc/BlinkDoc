@@ -3,10 +3,15 @@
   import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
-  import { fetchBinaryDocument, queryExcelPage, queryExcelSheets, saveBinaryDocument, saveDocumentDialog } from '$lib/services/ipc';
+  import {
+    fetchBinaryDocument,
+    queryExcelPage,
+    queryExcelSheets,
+    saveBinaryDocument,
+    saveDocumentDialog,
+  } from '$lib/services/ipc';
   import type { CellPatch, TabularPage } from '$lib/types/document';
   import type { ViewerProps } from '$lib/types/viewer';
-  import FidelityBanner from '../shared/FidelityBanner.svelte';
   import VirtualTable from '../shared/VirtualTable.svelte';
   import { buildExcelExportHtml, toExcelPlainText } from './excel-export';
 
@@ -14,7 +19,7 @@
 
   let {
     tab,
-    isEditing,
+    isReadOnly,
     onRegisterHandle,
     onDirtyChange,
     onFilePathChange,
@@ -27,7 +32,6 @@
   let pageIndex = $state(1);
   let searchQuery = $state('');
   let isLoading = $state(true);
-  let isSaving = $state(false);
   let errorMessage = $state<string | null>(null);
   let sheetPatches = $state<Map<string, Map<string, string>>>(new Map());
   let searchInputEl = $state<HTMLInputElement | null>(null);
@@ -87,7 +91,7 @@
   }
 
   function handleCellCommit(patch: CellPatch): void {
-    if (!activeSheet) return;
+    if (!activeSheet || isReadOnly) return;
     const nextSheets = new Map(sheetPatches);
     const nextSheetMap = new Map(nextSheets.get(activeSheet) ?? []);
     nextSheetMap.set(`${patch.rowIndex}:${patch.colIndex}`, patch.value);
@@ -96,30 +100,36 @@
     onDirtyChange(true);
   }
 
-  async function saveExcelAsCopy(): Promise<boolean> {
+  async function saveExcelWorkbook(options?: { saveAsCopy?: boolean }): Promise<boolean> {
     if (!tab.filePath && !tab.binaryBytes) return false;
-    isSaving = true;
+    const saveAsCopy = options?.saveAsCopy ?? false;
+
     try {
-      const chosenPath = await saveDocumentDialog({
-        title: t('save_copy'),
-        defaultPath: `${toSafeFileBaseName(tab.title)}_copy.xlsx`,
-        filters: [{ name: 'Excel Workbook (*.xlsx)', extensions: ['xlsx'] }],
-      });
-      if (!chosenPath) return true;
+      let targetPath = !saveAsCopy && tab.filePath ? tab.filePath : null;
+      if (!targetPath) {
+        targetPath = await saveDocumentDialog({
+          title: saveAsCopy ? t('save_copy') : t('save'),
+          defaultPath: `${toSafeFileBaseName(tab.title)}${saveAsCopy ? '_copy' : ''}.xlsx`,
+          filters: [{ name: 'Excel Workbook (*.xlsx)', extensions: ['xlsx'] }],
+        });
+        if (!targetPath) return true;
+      }
 
       const sourceBytes = tab.binaryBytes ?? (await fetchBinaryDocument(tab.filePath as string));
       const { buildPatchedWorkbookBytes } = await import('./xlsx-writer');
       const outputBytes = await buildPatchedWorkbookBytes({ sourceBytes, sheetPatches });
-      await saveBinaryDocument(chosenPath, outputBytes);
+      await saveBinaryDocument(targetPath, outputBytes);
 
+      tab.binaryBytes = outputBytes;
       sheetPatches = new Map();
       onDirtyChange(false);
-      onFilePathChange(chosenPath);
+      if (targetPath !== tab.filePath) {
+        onFilePathChange(targetPath);
+      }
       onNotify(t('saved'), 'success');
+      await refreshExcelPage();
     } catch (reason) {
       onNotify(`${t('error_save')}: ${String(reason)}`, 'error');
-    } finally {
-      isSaving = false;
     }
     return true;
   }
@@ -139,9 +149,13 @@
         searchInputEl?.focus();
         searchInputEl?.select();
       },
-      save: () => saveExcelAsCopy(),
+      save: (options) => saveExcelWorkbook(options),
       getExportHtml: () =>
-        buildExcelExportHtml({ sheetName: activeSheet, page: currentPage, patchedCells: activePatchedCells }),
+        buildExcelExportHtml({
+          sheetName: activeSheet,
+          page: currentPage,
+          patchedCells: activePatchedCells,
+        }),
       getPlainText: () => toExcelPlainText(currentPage),
     });
   });
@@ -152,11 +166,7 @@
 </script>
 
 <div class="excel-viewer-root">
-  {#if isEditing}
-    <FidelityBanner {isSaving} onSaveCopy={saveExcelAsCopy} />
-  {/if}
-
-  <div class="excel-toolbar">
+  <div class="excel-toolbar glass-toolbar">
     <div class="sheet-tabs">
       {#each sheetNames as sheetName (sheetName)}
         <button
@@ -197,7 +207,7 @@
         >
           &larr; {t('prev')}
         </button>
-        <span class="page-label">{pageIndex} {t('of')} {totalPages}</span>
+        <span class="page-label tabular-nums">{pageIndex} {t('of')} {totalPages}</span>
         <button
           class="page-btn"
           disabled={pageIndex >= totalPages || isLoading}
@@ -218,7 +228,7 @@
     <VirtualTable
       headers={currentPage.headers}
       rows={currentPage.rows}
-      isEditable={isEditing}
+      isEditable={!isReadOnly}
       patchedCells={activePatchedCells}
       onCellCommit={handleCellCommit}
     />
@@ -231,10 +241,13 @@
   .excel-viewer-root {
     display: flex;
     flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
     width: 100%;
     height: 100%;
-    background: var(--bg-color, #0f172a);
-    color: var(--text-color, #f8fafc);
+    background: var(--canvas-bg);
+    color: var(--text-primary);
   }
 
   .excel-toolbar {
@@ -242,9 +255,9 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 7px 14px;
-    background: var(--surface-secondary, #1e293b);
-    border-bottom: 1px solid var(--border-color, #334155);
+    height: 32px;
+    padding: 0 10px;
+    border-bottom: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
 
@@ -258,38 +271,47 @@
 
   .sheet-tab {
     background: transparent;
-    border: 1px solid var(--border-color, #334155);
-    color: #94a3b8;
+    border: 1px solid transparent;
+    color: var(--text-secondary);
     border-radius: 5px;
-    padding: 3px 10px;
-    font-size: 12px;
+    padding: 2px 10px;
+    font-size: 11.5px;
     cursor: pointer;
     white-space: nowrap;
   }
 
+  .sheet-tab:hover {
+    background: var(--control-hover-bg);
+    color: var(--text-primary);
+  }
+
   .sheet-tab.active {
-    background: #0284c7;
-    border-color: #0284c7;
-    color: #ffffff;
+    background: var(--accent-soft);
+    color: var(--accent-color);
+    font-weight: 500;
   }
 
   .excel-search {
-    background: var(--bg-color, #0f172a);
-    color: var(--text-color, #f8fafc);
-    border: 1px solid var(--border-color, #475569);
-    border-radius: 5px;
-    padding: 4px 10px;
-    font-size: 12px;
+    background: var(--canvas-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    padding: 3px 8px;
+    font-size: 11.5px;
     width: 180px;
     outline: none;
   }
 
+  .excel-search:focus {
+    border-color: var(--accent-color);
+  }
+
   .page-btn {
-    background: var(--button-hover, #334155);
-    color: var(--text-color, #e2e8f0);
-    border: 1px solid var(--border-color, #475569);
+    background: var(--control-hover-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
     border-radius: 4px;
-    padding: 3px 8px;
+    padding: 2px 8px;
     font-size: 11px;
     cursor: pointer;
   }
@@ -301,16 +323,16 @@
 
   .page-label {
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--text-secondary);
   }
 
   .state-message {
     padding: 40px;
     text-align: center;
-    color: #94a3b8;
+    color: var(--text-muted);
   }
 
   .state-message.error {
-    color: #f87171;
+    color: var(--danger-color);
   }
 </style>

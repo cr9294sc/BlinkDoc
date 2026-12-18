@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { X } from '@lucide/svelte';
   import { t } from '$lib/i18n/index.svelte';
   import type { RecentDocument } from '$lib/types/document';
 
@@ -16,17 +17,25 @@
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="modal-backdrop" onclick={onClose}>
-    <div class="modal-box" onclick={(event) => event.stopPropagation()}>
+    <div class="modal-box glass-floating" onclick={(event) => event.stopPropagation()}>
       <div class="modal-header">
         <h2>{t('recent_title')}</h2>
-        <button class="modal-close" onclick={onClose}>&times;</button>
+        <button class="ghost-btn" onclick={onClose} aria-label={t('tab_close')}>
+          <X size={15} strokeWidth={1.85} />
+        </button>
       </div>
       <div class="modal-body">
         {#if recentDocuments.length === 0}
           <p class="empty-state">{t('recent_empty')}</p>
         {:else}
           {#each recentDocuments as doc (doc.filePath)}
-            <button class="recent-entry" onclick={() => { onOpenDocument(doc.filePath); onClose(); }}>
+            <button
+              class="recent-entry"
+              onclick={() => {
+                onOpenDocument(doc.filePath);
+                onClose();
+              }}
+            >
               <strong>{doc.fileName}</strong>
               <small>{doc.filePath}</small>
             </button>
@@ -39,28 +48,87 @@
 
 <style>
   .modal-backdrop {
-    position: fixed; inset: 0; z-index: 300;
-    background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center;
+    position: fixed;
+    inset: 0;
+    z-index: 300;
+    background: rgba(0, 0, 0, 0.34);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
   }
+
   .modal-box {
-    width: 480px; max-width: 92vw; max-height: 75vh; display: flex; flex-direction: column;
-    background: var(--surface-secondary, #1e293b); color: var(--text-color, #f8fafc);
-    border: 1px solid var(--border-color, #334155); border-radius: 10px; overflow: hidden;
+    width: 480px;
+    max-width: 92vw;
+    max-height: 75vh;
+    display: flex;
+    flex-direction: column;
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
   }
+
   .modal-header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 16px; border-bottom: 1px solid var(--border-color, #334155);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 14px 10px 16px;
+    border-bottom: 1px solid var(--border-subtle);
   }
-  .modal-header h2 { margin: 0; font-size: 14px; }
-  .modal-close { background: transparent; border: none; color: inherit; font-size: 18px; cursor: pointer; }
-  .modal-body { padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-  .empty-state { text-align: center; color: #94a3b8; font-size: 13px; padding: 24px 0; }
+
+  .modal-header h2 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .modal-body {
+    padding: 10px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .empty-state {
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    padding: 24px 0;
+    margin: 0;
+  }
+
   .recent-entry {
-    display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%;
-    padding: 8px 10px; background: var(--bg-color, #0f172a); color: inherit;
-    border: 1px solid var(--border-color, #334155); border-radius: 6px; cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    text-align: left;
+    width: 100%;
+    padding: 8px 10px;
+    background: var(--canvas-bg);
+    color: var(--text-primary);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: border-color 110ms ease, background-color 110ms ease;
   }
-  .recent-entry:hover { border-color: #38bdf8; }
-  .recent-entry strong { font-size: 12.5px; }
-  .recent-entry small { font-size: 11px; color: #94a3b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .recent-entry:hover {
+    border-color: var(--accent-color);
+    background: var(--accent-soft);
+  }
+
+  .recent-entry strong {
+    font-size: 12.5px;
+  }
+
+  .recent-entry small {
+    font-size: 11px;
+    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 </style>

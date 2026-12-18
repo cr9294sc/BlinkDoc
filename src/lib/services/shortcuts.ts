@@ -9,7 +9,6 @@ export interface ShortcutActions {
   onGotoLine: () => void;
   onOpenExport: () => void;
   onOpenRecents: () => void;
-  onToggleEditMode: () => void;
   onToggleWordWrap: () => void;
   onToggleInvisibles: () => void;
   onCycleTab: (direction: 'next' | 'prev') => void;
@@ -18,60 +17,56 @@ export interface ShortcutActions {
 export function createShortcutHandler(actions: ShortcutActions): (event: KeyboardEvent) => void {
   return (event: KeyboardEvent) => {
     const key = event.key.toLowerCase();
+    const isPrimaryMod = event.ctrlKey || event.metaKey;
 
-    if (event.ctrlKey && event.shiftKey && key === 'n') {
+    if (isPrimaryMod && event.shiftKey && key === 'n') {
       event.preventDefault();
       actions.onNewWindow();
       return;
     }
-    if (event.ctrlKey && event.shiftKey && key === 's') {
+    if (isPrimaryMod && event.shiftKey && key === 's') {
       event.preventDefault();
       actions.onSaveAsCopy();
       return;
     }
-    if (event.ctrlKey && key === 'n') {
+    if (isPrimaryMod && key === 'n') {
       event.preventDefault();
       actions.onNewTab();
       return;
     }
-    if (event.ctrlKey && key === 'o') {
+    if (isPrimaryMod && key === 'o') {
       event.preventDefault();
       actions.onOpenFile();
       return;
     }
-    if (event.ctrlKey && key === 's') {
+    if (isPrimaryMod && key === 's') {
       event.preventDefault();
       actions.onSaveFile();
       return;
     }
-    if (event.ctrlKey && key === 'w') {
+    if (isPrimaryMod && key === 'w') {
       event.preventDefault();
       actions.onCloseActiveTab();
       return;
     }
-    if (event.ctrlKey && key === 'f') {
+    if (isPrimaryMod && key === 'f') {
       event.preventDefault();
       actions.onFind();
       return;
     }
-    if (event.ctrlKey && key === 'g') {
+    if (isPrimaryMod && key === 'g') {
       event.preventDefault();
       actions.onGotoLine();
       return;
     }
-    if (event.ctrlKey && key === 'e') {
+    if (isPrimaryMod && key === 'e') {
       event.preventDefault();
       actions.onOpenExport();
       return;
     }
-    if (event.ctrlKey && key === 'r') {
+    if (isPrimaryMod && key === 'r') {
       event.preventDefault();
       actions.onOpenRecents();
-      return;
-    }
-    if (event.altKey && key === 'e') {
-      event.preventDefault();
-      actions.onToggleEditMode();
       return;
     }
     if (event.altKey && key === 'z') {

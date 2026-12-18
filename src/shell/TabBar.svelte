@@ -1,9 +1,56 @@
 <script lang="ts">
+  import { onDestroy, onMount } from 'svelte';
+  import {
+    AppWindow,
+    BookOpen,
+    FileCode,
+    FileSpreadsheet,
+    FileText,
+    Pin,
+    Plus,
+    X,
+  } from '@lucide/svelte';
   import { t } from '$lib/i18n/index.svelte';
   import { openParentFolder, revealInExplorer } from '$lib/services/ipc';
   import type { DocumentTab } from '$lib/types/document';
 
   const DRAG_THRESHOLD_PX = 4;
+  const TAB_EDGE_FADE_THRESHOLD_PX = 4;
+  const TAB_ICON_SIZE_PX = 14;
+  const TAB_CLOSE_ICON_SIZE_PX = 12;
+  const ACTION_ICON_SIZE_PX = 15;
+  const ICON_STROKE = 1.75;
+
+  const CODE_EXTENSIONS = new Set([
+    'rs',
+    'ts',
+    'tsx',
+    'js',
+    'jsx',
+    'svelte',
+    'json',
+    'yaml',
+    'yml',
+    'toml',
+    'xml',
+    'html',
+    'htm',
+    'css',
+    'scss',
+    'py',
+    'c',
+    'cpp',
+    'h',
+    'hpp',
+    'sql',
+    'sh',
+    'bat',
+    'ps1',
+    'svg',
+    'env',
+    'ini',
+    'conf',
+  ]);
 
   interface Props {
     tabs: DocumentTab[];
@@ -41,6 +88,8 @@
   let dragStartX = 0;
   let hasDragged = false;
   let scrollAreaEl = $state<HTMLDivElement | null>(null);
+  let hasOverflowLeft = $state(false);
+  let hasOverflowRight = $state(false);
 
   let contextMenu = $state<{ visible: boolean; x: number; y: number; tabId: string | null }>({
     visible: false,
@@ -50,9 +99,41 @@
   });
 
   let menuTargetTab = $derived(tabs.find((tab) => tab.id === contextMenu.tabId));
+  let edgeFadeClass = $derived(
+    hasOverflowLeft && hasOverflowRight
+      ? 'fade-both'
+      : hasOverflowLeft
+        ? 'fade-left'
+        : hasOverflowRight
+          ? 'fade-right'
+          : '',
+  );
+
+  let tabStripResizeObserver: ResizeObserver | null = null;
+
+  function updateTabEdgeFade(): void {
+    if (!scrollAreaEl) return;
+    hasOverflowLeft = scrollAreaEl.scrollLeft > TAB_EDGE_FADE_THRESHOLD_PX;
+    hasOverflowRight =
+      scrollAreaEl.scrollLeft + scrollAreaEl.clientWidth <
+      scrollAreaEl.scrollWidth - TAB_EDGE_FADE_THRESHOLD_PX;
+  }
+
+  function handleTabWheel(event: WheelEvent): void {
+    if (!scrollAreaEl) return;
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      event.preventDefault();
+      scrollAreaEl.scrollLeft += event.deltaY;
+      updateTabEdgeFade();
+    }
+  }
+
+  function handleTabScroll(): void {
+    updateTabEdgeFade();
+  }
 
   function handleTabPointerDown(event: PointerEvent, tabId: string, index: number): void {
-    if (event.button !== 0 || (event.target as HTMLElement).closest('.tab-close-btn')) return;
+    if (event.button !== 0 || (event.target as HTMLElement).closest('.tab-trail-slot')) return;
     try {
       (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
     } catch {
@@ -72,7 +153,7 @@
     }
     if (!hasDragged) return;
 
-    const nodes = scrollAreaEl.querySelectorAll('.tab-item');
+    const nodes = scrollAreaEl.querySelectorAll('.tab-pill');
     let nextIdx = tabs.length - 1;
     for (let idx = 0; idx < nodes.length; idx++) {
       const rect = nodes[idx].getBoundingClientRect();
@@ -91,7 +172,12 @@
     } catch {
       // Ignore release errors.
     }
-    if (hasDragged && dragStartIndex !== -1 && dragTargetIndex !== -1 && dragStartIndex !== dragTargetIndex) {
+    if (
+      hasDragged &&
+      dragStartIndex !== -1 &&
+      dragTargetIndex !== -1 &&
+      dragStartIndex !== dragTargetIndex
+    ) {
       onReorderTabs(dragStartIndex, dragTargetIndex);
     } else if (!hasDragged) {
       onSelectTab(tabId);
@@ -104,22 +190,65 @@
 
   function openContextMenu(event: MouseEvent, tabId: string): void {
     event.preventDefault();
-    contextMenu = { visible: true, x: event.clientX, y: event.clientY, tabId };
+    contextMenu = {
+      visible: true,
+      x: Math.min(event.clientX, window.innerWidth - 190),
+      y: Math.min(event.clientY, window.innerHeight - 220),
+      tabId,
+    };
   }
 
   function closeContextMenu(): void {
     contextMenu.visible = false;
   }
+
+  function getTabIconKind(tab: DocumentTab): 'code' | 'markdown' | 'word' | 'sheet' | 'pdf' | 'plain' {
+    const ext = tab.extension.toLowerCase();
+    if (tab.viewerId === 'pdf' || ext === 'pdf') return 'pdf';
+    if (tab.viewerId === 'excel' || tab.viewerId === 'csv' || ext === 'xlsx' || ext === 'xls' || ext === 'csv' || ext === 'tsv') {
+      return 'sheet';
+    }
+    if (tab.viewerId === 'word' || ext === 'docx' || ext === 'doc' || ext === 'rtf') return 'word';
+    if (tab.viewerId === 'markdown' || ext === 'md' || ext === 'markdown') return 'markdown';
+    if (CODE_EXTENSIONS.has(ext)) return 'code';
+    return 'plain';
+  }
+
+  onMount(() => {
+    if (scrollAreaEl && typeof ResizeObserver !== 'undefined') {
+      tabStripResizeObserver = new ResizeObserver(() => updateTabEdgeFade());
+      tabStripResizeObserver.observe(scrollAreaEl);
+    }
+    requestAnimationFrame(updateTabEdgeFade);
+  });
+
+  onDestroy(() => {
+    tabStripResizeObserver?.disconnect();
+    tabStripResizeObserver = null;
+  });
+
+  $effect(() => {
+    void tabs.length;
+    void activeTabId;
+    requestAnimationFrame(updateTabEdgeFade);
+  });
 </script>
 
 <svelte:window onclick={closeContextMenu} />
 
-<div class="tabbar-shell" role="tablist">
-  <div class="tabs-scroll" bind:this={scrollAreaEl}>
+<div class="tabbar-shell glass-chrome" role="tablist">
+  <div
+    class="tabs-strip {edgeFadeClass}"
+    bind:this={scrollAreaEl}
+    onwheel={handleTabWheel}
+    onscroll={handleTabScroll}
+  >
     {#each tabs as tab, idx (tab.id)}
+      {@const iconKind = getTabIconKind(tab)}
       <div
-        class="tab-item"
+        class="tab-pill"
         class:active={tab.id === activeTabId}
+        class:dirty={tab.isDirty}
         class:drop-target={draggingTabId !== null && dragTargetIndex === idx && dragStartIndex !== idx}
         role="tab"
         tabindex="0"
@@ -130,92 +259,313 @@
         oncontextmenu={(event) => openContextMenu(event, tab.id)}
         onkeydown={(event) => event.key === 'Enter' && onSelectTab(tab.id)}
       >
-        {#if tab.isPinned}<span class="pin-badge">📌</span>{/if}
-        <span class="tab-label" title={tab.filePath || tab.title}>
-          {tab.isDirty ? '• ' : ''}{tab.title}
+        <span class="tab-leading-icon icon-{iconKind}">
+          {#if tab.isPinned}
+            <Pin size={12} strokeWidth={ICON_STROKE} />
+          {:else if iconKind === 'code'}
+            <FileCode size={TAB_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+          {:else if iconKind === 'sheet'}
+            <FileSpreadsheet size={TAB_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+          {:else if iconKind === 'pdf'}
+            <BookOpen size={TAB_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+          {:else}
+            <FileText size={TAB_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+          {/if}
         </span>
+
+        <span class="tab-label" title={tab.filePath || tab.title}>{tab.title}</span>
+
         <button
-          class="tab-close-btn"
+          class="tab-trail-slot"
           onclick={(event) => {
             event.stopPropagation();
             onCloseTab(tab.id);
           }}
-          title={t('tab_close')}
+          title={`${t('tab_close')} (Ctrl+W)`}
+          aria-label={t('tab_close')}
         >
-          &times;
+          {#if tab.isDirty}
+            <span class="tab-dirty-dot" aria-hidden="true"></span>
+          {/if}
+          <span class="tab-close-icon">
+            <X size={TAB_CLOSE_ICON_SIZE_PX} strokeWidth={1.9} />
+          </span>
         </button>
       </div>
     {/each}
   </div>
 
   <div class="tabbar-actions">
-    <button class="action-btn" onclick={onNewTab} title="Ctrl+N">+</button>
-    <button class="action-btn" onclick={onNewWindow} title={t('tab_new_window')}>❐</button>
+    <button
+      class="ghost-btn"
+      onclick={onNewTab}
+      title="Ctrl+N"
+      aria-label={t('untitled_doc')}
+    >
+      <Plus size={ACTION_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+    </button>
+    <button
+      class="ghost-btn"
+      onclick={onNewWindow}
+      title={`${t('tab_new_window')} (Ctrl+Shift+N)`}
+      aria-label={t('tab_new_window')}
+    >
+      <AppWindow size={ACTION_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+    </button>
   </div>
 </div>
 
 {#if contextMenu.visible && menuTargetTab}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="tab-context-menu" style="left: {contextMenu.x}px; top: {contextMenu.y}px;" onclick={(e) => e.stopPropagation()}>
+  <div
+    class="tab-context-menu glass-floating"
+    style="left: {contextMenu.x}px; top: {contextMenu.y}px;"
+    onclick={(event) => event.stopPropagation()}
+  >
     <button onclick={() => { onTogglePin(menuTargetTab.id); closeContextMenu(); }}>
       {menuTargetTab.isPinned ? t('tab_unpin') : t('tab_pin')}
     </button>
     {#if menuTargetTab.filePath}
-      <button onclick={() => { onCopyPath(menuTargetTab.id); closeContextMenu(); }}>{t('tab_copy_path')}</button>
-      <button onclick={() => { revealInExplorer(menuTargetTab.filePath as string); closeContextMenu(); }}>{t('tab_reveal')}</button>
-      <button onclick={() => { openParentFolder(menuTargetTab.filePath as string); closeContextMenu(); }}>{t('tab_open_folder')}</button>
+      <button onclick={() => { onCopyPath(menuTargetTab.id); closeContextMenu(); }}>
+        {t('tab_copy_path')}
+      </button>
+      <button onclick={() => { revealInExplorer(menuTargetTab.filePath as string); closeContextMenu(); }}>
+        {t('tab_reveal')}
+      </button>
+      <button onclick={() => { openParentFolder(menuTargetTab.filePath as string); closeContextMenu(); }}>
+        {t('tab_open_folder')}
+      </button>
     {/if}
-    <button onclick={() => { onDetachToNewWindow(menuTargetTab); closeContextMenu(); }}>{t('tab_move_window')}</button>
+    <button onclick={() => { onDetachToNewWindow(menuTargetTab); closeContextMenu(); }}>
+      {t('tab_move_window')}
+    </button>
     <hr />
-    <button onclick={() => { onCloseTab(menuTargetTab.id); closeContextMenu(); }}>{t('tab_close')}</button>
-    <button onclick={() => { onCloseOthers(menuTargetTab.id); closeContextMenu(); }}>{t('tab_close_others')}</button>
-    <button onclick={() => { onCloseAll(); closeContextMenu(); }}>{t('tab_close_all')}</button>
+    <button onclick={() => { onCloseTab(menuTargetTab.id); closeContextMenu(); }}>
+      {t('tab_close')}
+    </button>
+    <button onclick={() => { onCloseOthers(menuTargetTab.id); closeContextMenu(); }}>
+      {t('tab_close_others')}
+    </button>
+    <button onclick={() => { onCloseAll(); closeContextMenu(); }}>
+      {t('tab_close_all')}
+    </button>
   </div>
 {/if}
 
 <style>
   .tabbar-shell {
-    display: flex; align-items: center; justify-content: space-between;
-    height: 32px; background: var(--tabbar-bg, #0b1120);
-    border-bottom: 1px solid var(--border-color, #1e293b);
-    user-select: none; flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 34px;
+    border-bottom: 1px solid var(--border-subtle);
+    user-select: none;
+    flex-shrink: 0;
+    min-width: 0;
   }
-  .tabs-scroll { display: flex; flex: 1; overflow-x: auto; height: 100%; }
-  .tab-item {
-    display: flex; align-items: center; gap: 6px; padding: 0 10px;
-    min-width: 110px; max-width: 210px; height: 100%; font-size: 12px;
-    color: #94a3b8; border-right: 1px solid var(--border-color, #1e293b);
-    cursor: pointer; flex-shrink: 0;
+
+  .tabs-strip {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    gap: 2px;
+    padding: 3px 6px;
   }
-  .tab-item.active {
-    background: var(--bg-color, #0f172a); color: var(--text-color, #f8fafc);
-    border-top: 2px solid #38bdf8;
+
+  .tabs-strip::-webkit-scrollbar {
+    display: none;
   }
-  .tab-item.drop-target { box-shadow: inset 2px 0 0 #38bdf8; }
-  .tab-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pin-badge { font-size: 10px; }
-  .tab-close-btn {
-    background: transparent; border: none; color: inherit; cursor: pointer;
-    font-size: 14px; line-height: 1; padding: 0 3px; border-radius: 3px;
+
+  .tabs-strip.fade-left {
+    mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 22px, #000 100%);
   }
-  .tab-close-btn:hover { background: rgba(239, 68, 68, 0.25); color: #f87171; }
-  .tabbar-actions { display: flex; align-items: center; gap: 2px; padding: 0 6px; }
-  .action-btn {
-    background: transparent; border: none; color: #94a3b8; cursor: pointer;
-    padding: 3px 7px; border-radius: 4px; font-size: 13px;
+
+  .tabs-strip.fade-right {
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
   }
-  .action-btn:hover { background: var(--button-hover, #1e293b); color: #f8fafc; }
+
+  .tabs-strip.fade-both {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 22px,
+      #000 calc(100% - 22px),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 22px,
+      #000 calc(100% - 22px),
+      transparent 100%
+    );
+  }
+
+  .tab-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 8px 0 10px;
+    min-width: 112px;
+    max-width: 190px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    color: var(--text-secondary);
+    background: transparent;
+    border: 1px solid transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 110ms ease, color 110ms ease;
+  }
+
+  .tab-pill:hover {
+    background: var(--control-hover-bg);
+    color: var(--text-primary);
+  }
+
+  .tab-pill.active {
+    background: var(--tab-active-bg);
+    color: var(--text-primary);
+    border-color: var(--border-subtle);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+
+  .tab-pill.drop-target {
+    box-shadow: inset 2px 0 0 var(--accent-color);
+  }
+
+  .tab-leading-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--text-secondary);
+  }
+
+  .tab-leading-icon.icon-code {
+    color: #3b82f6;
+  }
+
+  .tab-leading-icon.icon-markdown {
+    color: #10b981;
+  }
+
+  .tab-leading-icon.icon-word {
+    color: #2563eb;
+  }
+
+  .tab-leading-icon.icon-sheet {
+    color: #059669;
+  }
+
+  .tab-leading-icon.icon-pdf {
+    color: #ef4444;
+  }
+
+  .tab-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tab-trail-slot {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    color: var(--text-secondary);
+  }
+
+  .tab-trail-slot:hover {
+    background: var(--control-active-bg);
+    color: var(--text-primary);
+  }
+
+  .tab-dirty-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--accent-color);
+    display: block;
+  }
+
+  .tab-close-icon {
+    display: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tab-pill:hover .tab-close-icon,
+  .tab-pill:focus-within .tab-close-icon,
+  .tab-pill.active:not(.dirty) .tab-close-icon {
+    display: inline-flex;
+  }
+
+  .tab-pill:hover .tab-dirty-dot,
+  .tab-pill:focus-within .tab-dirty-dot {
+    display: none;
+  }
+
+  .tabbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 6px;
+    flex-shrink: 0;
+    border-left: 1px solid var(--border-subtle);
+    height: 18px;
+  }
+
   .tab-context-menu {
-    position: fixed; z-index: 200; min-width: 170px; padding: 4px;
-    background: var(--surface-secondary, #1e293b); border: 1px solid var(--border-color, #334155);
-    border-radius: 6px; box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
-    display: flex; flex-direction: column;
+    position: fixed;
+    z-index: 200;
+    min-width: 180px;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    color: var(--text-primary);
   }
+
   .tab-context-menu button {
-    background: transparent; border: none; color: var(--text-color, #e2e8f0);
-    text-align: left; padding: 6px 10px; font-size: 12px; border-radius: 4px; cursor: pointer;
+    background: transparent;
+    border: none;
+    color: var(--text-primary);
+    text-align: left;
+    padding: 6px 10px;
+    font-size: 12px;
+    border-radius: 5px;
+    cursor: pointer;
   }
-  .tab-context-menu button:hover { background: #0284c7; color: #ffffff; }
-  .tab-context-menu hr { border: none; border-top: 1px solid var(--border-color, #334155); margin: 4px 0; }
+
+  .tab-context-menu button:hover {
+    background: var(--accent-soft);
+    color: var(--accent-color);
+  }
+
+  .tab-context-menu hr {
+    border: none;
+    border-top: 1px solid var(--border-subtle);
+    margin: 4px 0;
+  }
 </style>

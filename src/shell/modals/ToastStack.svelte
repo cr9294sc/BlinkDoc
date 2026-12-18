@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { AlertCircle, Check } from '@lucide/svelte';
   import type { ToastNotification } from '$lib/state/toast.svelte';
 
   let { toasts }: { toasts: ToastNotification[] } = $props();
@@ -8,11 +9,17 @@
   <div class="toast-stack">
     {#each toasts as toast (toast.id)}
       <div
-        class="toast-card"
+        class="toast-card glass-floating"
         class:success={toast.variant === 'success'}
         class:error={toast.variant === 'error'}
       >
-        <span>{toast.variant === 'success' ? '✓' : '✕'}</span>
+        <span class="toast-icon">
+          {#if toast.variant === 'success'}
+            <Check size={14} strokeWidth={2.2} />
+          {:else}
+            <AlertCircle size={14} strokeWidth={2} />
+          {/if}
+        </span>
         <span>{toast.message}</span>
       </div>
     {/each}
@@ -23,7 +30,7 @@
   .toast-stack {
     position: fixed;
     bottom: 34px;
-    right: 18px;
+    right: 16px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -32,22 +39,28 @@
   }
 
   .toast-card {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 14px;
-    border-radius: 6px;
+    padding: 7px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
     font-size: 12px;
     font-weight: 500;
-    color: #ffffff;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+    color: var(--text-primary);
   }
 
-  .toast-card.success {
-    background: #10b981;
+  .toast-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
-  .toast-card.error {
-    background: #ef4444;
+  .toast-card.success .toast-icon {
+    color: var(--success-color);
+  }
+
+  .toast-card.error .toast-icon {
+    color: var(--danger-color);
   }
 </style>

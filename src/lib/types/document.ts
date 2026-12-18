@@ -3,6 +3,12 @@ import type { ViewerId } from './viewer';
 export type LineEndingStyle = 'CRLF' | 'LF';
 export type ThemePreference = 'dark' | 'light';
 export type LocaleCode = 'zh-CN' | 'en';
+export type ReadOnlyReason =
+  | 'pdf'
+  | 'large-file'
+  | 'legacy-binary'
+  | 'permission-denied'
+  | 'user-locked';
 
 export interface CursorPosition {
   line: number;
@@ -15,6 +21,7 @@ export interface FileProbe {
   fileSizeBytes: number;
   isBinary: boolean;
   isLargeText: boolean;
+  isReadOnly: boolean;
   lineEnding: LineEndingStyle;
   estimatedLines: number;
 }
@@ -69,9 +76,10 @@ export interface DocumentTab {
   fileSizeBytes: number;
   isLargeText: boolean;
   isBinaryDocument: boolean;
+  isFileReadOnly: boolean;
+  isUserLocked: boolean;
   isDirty: boolean;
   isPinned: boolean;
-  isEditing: boolean;
   viewerId: ViewerId;
   lineEnding: LineEndingStyle;
   encoding: string;

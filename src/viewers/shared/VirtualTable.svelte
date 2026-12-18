@@ -83,7 +83,7 @@
               {#if isEditable}
                 <div
                   contenteditable="true"
-                  class="editable-cell"
+                  class="editable-cell selectable-content"
                   onblur={(event) => {
                     const nextValue = event.currentTarget.innerText;
                     if (nextValue !== cellText) {
@@ -94,7 +94,7 @@
                   {cellText}
                 </div>
               {:else}
-                <div class="readonly-cell">{cellText}</div>
+                <div class="readonly-cell selectable-content">{cellText}</div>
               {/if}
             </td>
           {/each}
@@ -111,6 +111,8 @@
 <style>
   .virtual-table-scroll {
     flex: 1;
+    min-width: 0;
+    min-height: 0;
     overflow: auto;
     position: relative;
   }
@@ -127,10 +129,10 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    background: var(--surface-secondary, #1e293b);
-    color: var(--text-color, #e2e8f0);
-    border-bottom: 1px solid var(--border-color, #334155);
-    border-right: 1px solid var(--border-color, #334155);
+    background: var(--workspace-backdrop);
+    color: var(--text-primary);
+    border-bottom: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
     padding: 7px 12px;
     text-align: left;
     font-weight: 600;
@@ -141,10 +143,11 @@
   .row-num-cell {
     width: 56px;
     min-width: 56px;
-    text-align: right !important;
-    color: #64748b;
-    background: var(--surface-bg, #0f172a);
+    text-align: right;
+    color: var(--text-muted);
+    background: var(--canvas-bg);
     user-select: none;
+    font-variant-numeric: tabular-nums;
   }
 
   .data-row {
@@ -152,8 +155,8 @@
   }
 
   .data-row td {
-    border-bottom: 1px solid var(--border-color, #1e293b);
-    border-right: 1px solid var(--border-color, #1e293b);
+    border-bottom: 1px solid var(--border-subtle);
+    border-right: 1px solid var(--border-subtle);
     padding: 0;
     vertical-align: middle;
   }
@@ -170,8 +173,8 @@
   }
 
   .editable-cell:focus {
-    background: rgba(56, 189, 248, 0.12);
-    box-shadow: inset 0 0 0 1px #38bdf8;
+    background: var(--accent-soft);
+    box-shadow: inset 0 0 0 1.5px var(--accent-color);
     white-space: pre-wrap;
   }
 

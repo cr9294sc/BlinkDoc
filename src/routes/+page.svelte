@@ -5,8 +5,45 @@
   import { openDocumentWindow } from '$lib/services/ipc';
   import { createShortcutHandler } from '$lib/services/shortcuts';
   import { mountWindowLifecycle } from '$lib/services/window-boot';
-  import { getInvisiblesVisible, getRecentDocuments, getThemePreference, getWordWrapEnabled, isDarkTheme, toggleInvisiblesPreference, toggleThemePreference, toggleWordWrapPreference, updateLocalePreference } from '$lib/state/preferences.svelte';
-  import { closeAllTabs, closeOtherTabs, closeTab, createEmptyTab, cycleActiveTab, detachTabToNewWindow, getActiveTab, getActiveTabId, getActiveViewerHandle, getTabs, hasAnyUnsavedTab, openDocumentByPath, openDocumentViaDialog, openDroppedFiles, persistSessionTabs, reorderTabs, restoreSessionTabs, saveActiveTab, selectTab, setActiveViewerHandle, setTabEditMode, setTabViewer, togglePinTab, toggleTabLineEnding, updateTabDirtyState, updateTabFilePath, updateTabTextContent } from '$lib/state/tabs.svelte';
+  import {
+    getInvisiblesVisible,
+    getRecentDocuments,
+    getThemePreference,
+    getWordWrapEnabled,
+    isDarkTheme,
+    toggleInvisiblesPreference,
+    toggleThemePreference,
+    toggleWordWrapPreference,
+    updateLocalePreference,
+  } from '$lib/state/preferences.svelte';
+  import {
+    closeAllTabs,
+    closeOtherTabs,
+    closeTab,
+    createEmptyTab,
+    cycleActiveTab,
+    detachTabToNewWindow,
+    getActiveTab,
+    getActiveTabId,
+    getActiveViewerHandle,
+    getTabs,
+    hasAnyUnsavedTab,
+    openDocumentByPath,
+    openDocumentViaDialog,
+    openDroppedFiles,
+    persistSessionTabs,
+    reorderTabs,
+    restoreSessionTabs,
+    saveActiveTab,
+    selectTab,
+    setActiveViewerHandle,
+    togglePinTab,
+    toggleTabLineEnding,
+    toggleTabUserLock,
+    updateTabDirtyState,
+    updateTabFilePath,
+    updateTabTextContent,
+  } from '$lib/state/tabs.svelte';
   import { getToasts, showToast } from '$lib/state/toast.svelte';
   import { assertViewerRegistryValid } from '$lib/viewers/registry';
   import DropOverlay from '../shell/DropOverlay.svelte';
@@ -28,7 +65,9 @@
   let isDraggingFiles = $state(false);
 
   let activeTab = $derived(getActiveTab());
-  let windowTitle = $derived(activeTab ? `${activeTab.isDirty ? '• ' : ''}${activeTab.title} — BlinkDoc` : t('untitled_title'));
+  let windowTitle = $derived(
+    activeTab ? `${activeTab.isDirty ? '● ' : ''}${activeTab.title} — BlinkDoc` : t('untitled_title'),
+  );
 
   const handleGlobalKeydown = createShortcutHandler({
     onOpenFile: openDocumentViaDialog,
@@ -41,7 +80,6 @@
     onGotoLine: () => getActiveViewerHandle()?.triggerGotoLine?.(),
     onOpenExport: () => (isExportModalOpen = true),
     onOpenRecents: () => (isRecentsModalOpen = true),
-    onToggleEditMode: () => activeTab && setTabEditMode(!activeTab.isEditing),
     onToggleWordWrap: () => toggleWordWrapPreference(),
     onToggleInvisibles: () => toggleInvisiblesPreference(),
     onCycleTab: cycleActiveTab,
@@ -50,8 +88,12 @@
   async function handleExportPdf(): Promise<void> {
     if (!activeTab) return;
     const handle = getActiveViewerHandle();
-    if (handle?.print) { await handle.print(); return; }
-    const bodyHtml = handle?.getExportHtml?.() || `<pre><code>${escapeHtml(activeTab.content)}</code></pre>`;
+    if (handle?.print) {
+      await handle.print();
+      return;
+    }
+    const bodyHtml =
+      handle?.getExportHtml?.() || `<pre><code>${escapeHtml(activeTab.content)}</code></pre>`;
     printHtmlDocument({ title: activeTab.title, bodyHtml });
   }
 
@@ -62,11 +104,19 @@
     showToast(t('copied_text'), 'success');
   }
 
-  $effect(() => { persistSessionTabs(); });
+  $effect(() => {
+    persistSessionTabs();
+  });
 
   onMount(() => {
     let cleanup = () => {};
     void (async () => {
+      if (import.meta.env.DEV) {
+        const { installDevBrowserMockIfNeeded } = await import('$lib/services/dev-browser-mock');
+        await installDevBrowserMockIfNeeded({
+          onOpenDocument: openDocumentByPath,
+        });
+      }
       await restoreSessionTabs();
       cleanup = await mountWindowLifecycle({
         onOpenFilePath: openDocumentByPath,
@@ -85,30 +135,73 @@
 <main class="app-shell" class:dark={isDarkTheme()} class:file-drop-glow={isDraggingFiles}>
   <DropOverlay isVisible={isDraggingFiles} />
   <TitleBar
-    {windowTitle} {activeTab} theme={getThemePreference()}
-    onOpenFile={openDocumentViaDialog} onSave={() => saveActiveTab({ saveAsCopy: false })}
-    onOpenExport={() => (isExportModalOpen = true)} onOpenRecents={() => (isRecentsModalOpen = true)}
-    onFind={() => getActiveViewerHandle()?.triggerSearch?.()} onOpenAbout={() => (isAboutModalOpen = true)}
-    onToggleTheme={toggleThemePreference} onLocaleChange={updateLocalePreference}
-    onSelectViewer={setTabViewer} onToggleEditMode={() => activeTab && setTabEditMode(!activeTab.isEditing)}
+    {windowTitle}
+    {activeTab}
+    onOpenFile={openDocumentViaDialog}
+    onSave={() => saveActiveTab({ saveAsCopy: false })}
+    onOpenExport={() => (isExportModalOpen = true)}
+    onOpenRecents={() => (isRecentsModalOpen = true)}
+    onFind={() => getActiveViewerHandle()?.triggerSearch?.()}
   />
   <TabBar
-    tabs={getTabs()} activeTabId={getActiveTabId()}
-    onSelectTab={selectTab} onCloseTab={closeTab} onNewTab={createEmptyTab}
-    onCloseOthers={closeOtherTabs} onCloseAll={closeAllTabs} onTogglePin={togglePinTab}
-    onCopyPath={async (id) => { const target = getTabs().find((entry) => entry.id === id); if (target?.filePath) { await copyPlainText(target.filePath); showToast(t('copied_text')); } }}
-    onReorderTabs={reorderTabs} onDetachToNewWindow={detachTabToNewWindow} onNewWindow={() => openDocumentWindow()}
+    tabs={getTabs()}
+    activeTabId={getActiveTabId()}
+    onSelectTab={selectTab}
+    onCloseTab={closeTab}
+    onNewTab={createEmptyTab}
+    onCloseOthers={closeOtherTabs}
+    onCloseAll={closeAllTabs}
+    onTogglePin={togglePinTab}
+    onCopyPath={async (id) => {
+      const target = getTabs().find((entry) => entry.id === id);
+      if (target?.filePath) {
+        await copyPlainText(target.filePath);
+        showToast(t('copied_text'));
+      }
+    }}
+    onReorderTabs={reorderTabs}
+    onDetachToNewWindow={detachTabToNewWindow}
+    onNewWindow={() => openDocumentWindow()}
   />
   <ViewerHost
-    tab={activeTab} isDark={isDarkTheme()} isWordWrapEnabled={getWordWrapEnabled()} isInvisiblesVisible={getInvisiblesVisible()}
-    onRegisterHandle={setActiveViewerHandle} onContentChange={updateTabTextContent}
-    onDirtyChange={updateTabDirtyState} onFilePathChange={updateTabFilePath}
-    onCursorChange={(pos) => { if (activeTab) activeTab.cursorPos = pos; }}
-    onRequestEditMode={setTabEditMode} onNotify={showToast}
+    tab={activeTab}
+    isDark={isDarkTheme()}
+    isWordWrapEnabled={getWordWrapEnabled()}
+    isInvisiblesVisible={getInvisiblesVisible()}
+    onRegisterHandle={setActiveViewerHandle}
+    onContentChange={updateTabTextContent}
+    onDirtyChange={updateTabDirtyState}
+    onFilePathChange={updateTabFilePath}
+    onCursorChange={(pos) => {
+      if (activeTab) activeTab.cursorPos = pos;
+    }}
+    onNotify={showToast}
   />
-  <StatusBar {activeTab} isWordWrapEnabled={getWordWrapEnabled()} onToggleWordWrap={toggleWordWrapPreference} onToggleLineEnding={toggleTabLineEnding} />
-  <ExportModal isVisible={isExportModalOpen} onClose={() => (isExportModalOpen = false)} onExportPdf={handleExportPdf} onCopyPlainText={handleCopyText} onSaveAsCopy={() => saveActiveTab({ saveAsCopy: true })} />
-  <RecentsModal isVisible={isRecentsModalOpen} recentDocuments={getRecentDocuments()} onClose={() => (isRecentsModalOpen = false)} onOpenDocument={openDocumentByPath} />
+  <StatusBar
+    {activeTab}
+    theme={getThemePreference()}
+    isWordWrapEnabled={getWordWrapEnabled()}
+    onToggleWordWrap={toggleWordWrapPreference}
+    onToggleLineEnding={toggleTabLineEnding}
+    onToggleReadOnlyLock={toggleTabUserLock}
+    onToggleTheme={toggleThemePreference}
+    onLocaleChange={updateLocalePreference}
+    onOpenAbout={() => (isAboutModalOpen = true)}
+    onSaveAsCopy={() => saveActiveTab({ saveAsCopy: true })}
+  />
+  <ExportModal
+    isVisible={isExportModalOpen}
+    onClose={() => (isExportModalOpen = false)}
+    onExportPdf={handleExportPdf}
+    onCopyPlainText={handleCopyText}
+    onSaveAsCopy={() => saveActiveTab({ saveAsCopy: true })}
+  />
+  <RecentsModal
+    isVisible={isRecentsModalOpen}
+    recentDocuments={getRecentDocuments()}
+    onClose={() => (isRecentsModalOpen = false)}
+    onOpenDocument={openDocumentByPath}
+  />
   <AboutModal isVisible={isAboutModalOpen} onClose={() => (isAboutModalOpen = false)} />
   <ToastStack toasts={getToasts()} />
 </main>
