@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { Minus, Plus, Search } from '@lucide/svelte';
+  import Minus from '@lucide/svelte/icons/minus';
+  import Plus from '@lucide/svelte/icons/plus';
+  import Search from '@lucide/svelte/icons/search';
   import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
@@ -16,6 +18,7 @@
     tab,
     isReadOnly,
     onRegisterHandle,
+    onBinaryBytesChange,
     onDirtyChange,
     onFilePathChange,
     onNotify,
@@ -109,7 +112,8 @@
       await saveBinaryDocument(targetPath, outputBytes);
 
       renderedHtml = currentHtml;
-      tab.binaryBytes = outputBytes;
+      lastSourceKey = `${tab.id}:${outputBytes.byteLength}`;
+      onBinaryBytesChange(outputBytes);
       onDirtyChange(false);
       if (targetPath !== tab.filePath) {
         onFilePathChange(targetPath);

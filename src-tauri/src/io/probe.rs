@@ -72,7 +72,8 @@ fn is_file_read_only(path: &Path, metadata: &Metadata) -> bool {
     }
     #[cfg(unix)]
     {
-        return OpenOptions::new().write(true).open(path).is_err();
+        // On Unix, also verify effective write permission (e.g., root-owned files with mode 0644).
+        OpenOptions::new().write(true).open(path).is_err()
     }
     #[cfg(not(unix))]
     {
@@ -140,11 +141,20 @@ mod tests {
         let readonly_probe =
             probe_file_path(readonly_path.to_str().expect("utf8")).expect("probe readonly");
         assert!(readonly_probe.is_read_only);
-        let mut restore_perms = std::fs::metadata(&readonly_path)
-            .expect("restore meta")
-            .permissions();
-        restore_perms.set_readonly(false);
-        std::fs::set_permissions(&readonly_path, restore_perms).expect("restore writable");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&readonly_path, PermissionsExt::from_mode(0o644))
+                .expect("restore writable");
+        }
+        #[cfg(not(unix))]
+        {
+            let mut restore_perms = std::fs::metadata(&readonly_path)
+                .expect("restore meta")
+                .permissions();
+            restore_perms.set_readonly(false);
+            std::fs::set_permissions(&readonly_path, restore_perms).expect("restore writable");
+        }
 
         let bin_path = dir.path().join("sample.bin");
         std::fs::write(&bin_path, [0x25, 0x50, 0x44, 0x46, 0x00, 0x01]).expect("write bin");

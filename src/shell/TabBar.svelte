@@ -1,21 +1,21 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
-  import {
-    AppWindow,
-    BookOpen,
-    FileCode,
-    FileSpreadsheet,
-    FileText,
-    Pin,
-    Plus,
-    X,
-  } from '@lucide/svelte';
+  import AppWindow from '@lucide/svelte/icons/app-window';
+  import BookOpen from '@lucide/svelte/icons/book-open';
+  import FileCode from '@lucide/svelte/icons/file-code';
+  import FileSpreadsheet from '@lucide/svelte/icons/file-spreadsheet';
+  import FileText from '@lucide/svelte/icons/file-text';
+  import Pin from '@lucide/svelte/icons/pin';
+  import Plus from '@lucide/svelte/icons/plus';
+  import X from '@lucide/svelte/icons/x';
   import { t } from '$lib/i18n/index.svelte';
   import { openParentFolder, revealInExplorer } from '$lib/services/ipc';
   import type { DocumentTab } from '$lib/types/document';
 
   const DRAG_THRESHOLD_PX = 4;
   const TAB_EDGE_FADE_THRESHOLD_PX = 4;
+  const CONTEXT_MENU_ESTIMATED_WIDTH_PX = 190;
+  const CONTEXT_MENU_ESTIMATED_HEIGHT_PX = 220;
   const TAB_ICON_SIZE_PX = 14;
   const TAB_CLOSE_ICON_SIZE_PX = 12;
   const ACTION_ICON_SIZE_PX = 15;
@@ -99,15 +99,6 @@
   });
 
   let menuTargetTab = $derived(tabs.find((tab) => tab.id === contextMenu.tabId));
-  let edgeFadeClass = $derived(
-    hasOverflowLeft && hasOverflowRight
-      ? 'fade-both'
-      : hasOverflowLeft
-        ? 'fade-left'
-        : hasOverflowRight
-          ? 'fade-right'
-          : '',
-  );
 
   let tabStripResizeObserver: ResizeObserver | null = null;
 
@@ -192,8 +183,8 @@
     event.preventDefault();
     contextMenu = {
       visible: true,
-      x: Math.min(event.clientX, window.innerWidth - 190),
-      y: Math.min(event.clientY, window.innerHeight - 220),
+      x: Math.min(event.clientX, window.innerWidth - CONTEXT_MENU_ESTIMATED_WIDTH_PX),
+      y: Math.min(event.clientY, window.innerHeight - CONTEXT_MENU_ESTIMATED_HEIGHT_PX),
       tabId,
     };
   }
@@ -238,7 +229,10 @@
 
 <div class="tabbar-shell glass-chrome" role="tablist">
   <div
-    class="tabs-strip {edgeFadeClass}"
+    class="tabs-strip"
+    class:fade-left={hasOverflowLeft && !hasOverflowRight}
+    class:fade-right={!hasOverflowLeft && hasOverflowRight}
+    class:fade-both={hasOverflowLeft && hasOverflowRight}
     bind:this={scrollAreaEl}
     onwheel={handleTabWheel}
     onscroll={handleTabScroll}
@@ -259,7 +253,14 @@
         oncontextmenu={(event) => openContextMenu(event, tab.id)}
         onkeydown={(event) => event.key === 'Enter' && onSelectTab(tab.id)}
       >
-        <span class="tab-leading-icon icon-{iconKind}">
+        <span
+          class="tab-leading-icon"
+          class:icon-code={iconKind === 'code'}
+          class:icon-markdown={iconKind === 'markdown'}
+          class:icon-word={iconKind === 'word'}
+          class:icon-sheet={iconKind === 'sheet'}
+          class:icon-pdf={iconKind === 'pdf'}
+        >
           {#if tab.isPinned}
             <Pin size={12} strokeWidth={ICON_STROKE} />
           {:else if iconKind === 'code'}
@@ -453,23 +454,23 @@
   }
 
   .tab-leading-icon.icon-code {
-    color: #3b82f6;
+    color: var(--icon-code);
   }
 
   .tab-leading-icon.icon-markdown {
-    color: #10b981;
+    color: var(--icon-markdown);
   }
 
   .tab-leading-icon.icon-word {
-    color: #2563eb;
+    color: var(--icon-word);
   }
 
   .tab-leading-icon.icon-sheet {
-    color: #059669;
+    color: var(--icon-sheet);
   }
 
   .tab-leading-icon.icon-pdf {
-    color: #ef4444;
+    color: var(--icon-pdf);
   }
 
   .tab-label {

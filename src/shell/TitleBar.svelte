@@ -1,5 +1,9 @@
 <script lang="ts">
-  import { FolderOpen, History, Save, Search, Share } from '@lucide/svelte';
+  import FolderOpen from '@lucide/svelte/icons/folder-open';
+  import History from '@lucide/svelte/icons/rotate-ccw-clock';
+  import Save from '@lucide/svelte/icons/save';
+  import Search from '@lucide/svelte/icons/search';
+  import Share from '@lucide/svelte/icons/share';
   import { t } from '$lib/i18n/index.svelte';
   import type { DocumentTab } from '$lib/types/document';
 

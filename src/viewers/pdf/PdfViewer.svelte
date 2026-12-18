@@ -1,6 +1,12 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
-  import { ChevronLeft, ChevronRight, Minus, Plus, Printer, RotateCw } from '@lucide/svelte';
+  import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Minus from '@lucide/svelte/icons/minus';
+  import Plus from '@lucide/svelte/icons/plus';
+  import Printer from '@lucide/svelte/icons/printer';
+  import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
@@ -31,8 +37,8 @@
   let matchedPages = $state<number[]>([]);
   let activeMatchIdx = $state(0);
 
-  let pdfDocument: any = null;
-  let activeRenderTask: any = null;
+  let pdfDocument: PDFDocumentProxy | null = null;
+  let activeRenderTask: RenderTask | null = null;
   let lastSourceKey = '';
   const runPdfLoad = createLatestOnly();
 
@@ -97,8 +103,13 @@
       activeRenderTask = page.render({ canvasContext: ctx, viewport });
       await activeRenderTask.promise;
       ctx.restore();
-    } catch (reason: any) {
-      if (reason?.name !== 'RenderingCancelledException') {
+    } catch (reason: unknown) {
+      const isCancelled =
+        typeof reason === 'object' &&
+        reason !== null &&
+        'name' in reason &&
+        (reason as { name?: unknown }).name === 'RenderingCancelledException';
+      if (!isCancelled) {
         errorMessage = String(reason);
       }
     }
@@ -133,7 +144,10 @@
     for (let pageNum = 1; pageNum <= pdfDocument.numPages; pageNum++) {
       const page = await pdfDocument.getPage(pageNum);
       const textContent = await page.getTextContent();
-      const text = textContent.items.map((entry: { str?: string }) => entry.str || '').join(' ').toLowerCase();
+      const text = textContent.items
+        .map((entry) => ('str' in entry ? entry.str : ''))
+        .join(' ')
+        .toLowerCase();
       if (text.includes(clean)) found.push(pageNum);
     }
     matchedPages = found;
@@ -150,7 +164,7 @@
     for (let pageNum = 1; pageNum <= pdfDocument.numPages; pageNum++) {
       const page = await pdfDocument.getPage(pageNum);
       const textContent = await page.getTextContent();
-      const text = textContent.items.map((entry: { str?: string }) => entry.str || '').join(' ');
+      const text = textContent.items.map((entry) => ('str' in entry ? entry.str : '')).join(' ');
       chunks.push(`--- Page ${pageNum} ---\n${text}`);
     }
     return chunks.join('\n\n');

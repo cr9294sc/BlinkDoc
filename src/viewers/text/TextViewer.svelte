@@ -6,6 +6,7 @@
   import type { ViewerProps } from '$lib/types/viewer';
   import FindBar from '../shared/FindBar.svelte';
   import VirtualLines from '../shared/VirtualLines.svelte';
+  import type { CodeMirrorPaneHandle, CodeMirrorPaneProps } from './CodeMirrorPane.svelte';
 
   const LARGE_TEXT_WINDOW_LINES = 2000;
 
@@ -20,21 +21,8 @@
     onCursorChange,
   }: ViewerProps = $props();
 
-  let editorPaneComponent = $state<Component<{
-    content: string;
-    extension: string;
-    isDark: boolean;
-    isWordWrapEnabled: boolean;
-    isInvisiblesVisible: boolean;
-    onContentChange: (next: string) => void;
-    onCursorChange: typeof onCursorChange;
-    onRegisterPaneHandle?: (
-      handle: { triggerSearch: () => void; triggerGotoLine: () => void } | null,
-    ) => void;
-  }> | null>(null);
-  let editorPaneHandle = $state<{ triggerSearch: () => void; triggerGotoLine: () => void } | null>(
-    null,
-  );
+  let editorPaneComponent = $state<Component<CodeMirrorPaneProps> | null>(null);
+  let editorPaneHandle = $state<CodeMirrorPaneHandle | null>(null);
   let virtualLinesRef = $state<{ scrollToLineIndex?: (idx: number) => void } | null>(null);
   let findBarRef = $state<{ focusInput?: () => Promise<void> } | null>(null);
 

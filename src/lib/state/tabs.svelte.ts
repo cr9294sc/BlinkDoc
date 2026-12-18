@@ -12,7 +12,7 @@ import {
   saveDocumentDialog,
   saveTextDocument,
 } from '$lib/services/ipc';
-import type { DocumentTab, ReadOnlyReason } from '$lib/types/document';
+import type { CursorPosition, DocumentTab, ReadOnlyReason } from '$lib/types/document';
 import type { ViewerHandle, ViewerId } from '$lib/types/viewer';
 import { getDefaultViewerId, getViewerPlugin } from '$lib/viewers/registry';
 import { recordRecentDocument } from './preferences.svelte';
@@ -37,13 +37,13 @@ let tabs = $state<DocumentTab[]>([initialBlankTab]);
 let activeTabId = $state<string>(initialBlankTab.id);
 let activeViewerHandle: ViewerHandle | null = null;
 
-function nextTabId(): string {
+function genTabId(): string {
   tabSequence += 1;
   return `tab-${Date.now()}-${tabSequence}`;
 }
 
 function createBlankTab(overrides?: Partial<DocumentTab>): DocumentTab {
-  const id = nextTabId();
+  const id = genTabId();
   return {
     id,
     title: t('untitled_doc'),
@@ -230,6 +230,20 @@ export function updateTabDirtyState(isDirty: boolean): void {
   const current = getActiveTab();
   if (current) {
     current.isDirty = isDirty;
+  }
+}
+
+export function updateTabBinaryBytes(bytes: Uint8Array): void {
+  const current = getActiveTab();
+  if (current) {
+    current.binaryBytes = bytes;
+  }
+}
+
+export function updateTabCursorPos(position: CursorPosition): void {
+  const current = getActiveTab();
+  if (current) {
+    current.cursorPos = position;
   }
 }
 

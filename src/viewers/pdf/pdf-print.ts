@@ -1,3 +1,4 @@
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { escapeHtml } from '$lib/services/export';
 
 const PRINT_FRAME_TIMEOUT_MS = 60_000;
@@ -5,16 +6,7 @@ const PRINT_READY_DELAY_MS = 250;
 const PDF_PRINT_RENDER_SCALE = 1.5;
 
 export async function printPdfDocument(options: {
-  pdfDoc: {
-    numPages: number;
-    getPage: (pageNumber: number) => Promise<{
-      getViewport: (opts: { scale: number; rotation: number }) => { width: number; height: number };
-      render: (opts: {
-        canvasContext: CanvasRenderingContext2D;
-        viewport: { width: number; height: number };
-      }) => { promise: Promise<void> };
-    }>;
-  };
+  pdfDoc: PDFDocumentProxy;
   title: string;
   rotationDegrees: number;
 }): Promise<void> {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { FolderInput } from '@lucide/svelte';
+  import FolderInput from '@lucide/svelte/icons/folder-input';
   import { t } from '$lib/i18n/index.svelte';
 
   let { isVisible = false }: { isVisible: boolean } = $props();
@@ -23,7 +23,7 @@
     align-items: center;
     gap: 8px;
     background: var(--accent-color);
-    color: #ffffff;
+    color: var(--on-accent-text);
     font-size: 12.5px;
     font-weight: 600;
     padding: 6px 16px;

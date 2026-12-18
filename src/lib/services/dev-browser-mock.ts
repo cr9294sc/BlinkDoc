@@ -19,6 +19,9 @@ declare global {
 }
 
 const DEFAULT_STRESS_TAB_COUNT = 16;
+const MOCK_LARGE_FILE_BYTES = 8_400_000;
+const DEFAULT_MOCK_PAGE_SIZE = 200;
+const DEFAULT_MOCK_WINDOW_LINES = 200;
 
 function createSeedMockFiles(): Map<string, MockFileRecord> {
   return new Map<string, MockFileRecord>([
@@ -94,7 +97,7 @@ function buildCsvTabularPage(csvContent: string, searchQuery: string): TabularPa
     headers,
     rows,
     pageIndex: 1,
-    pageSize: 200,
+    pageSize: DEFAULT_MOCK_PAGE_SIZE,
     totalRows: Math.max(0, lines.length - 1),
     totalMatchedRows: rows.length,
     totalColumns: headers.length,
@@ -110,81 +113,81 @@ export async function installDevBrowserMockIfNeeded(options: {
 
   const { mockIPC, mockWindows } = await import('@tauri-apps/api/mocks');
   const mockFiles = createSeedMockFiles();
+  const seedPaths = Array.from(mockFiles.keys());
 
   mockWindows('main');
-  mockIPC((command, args) => {
-    const payload = (args ?? {}) as Record<string, unknown>;
+  mockIPC(
+    (command, args) => {
+      const payload = (args ?? {}) as Record<string, unknown>;
 
-    if (command === 'startup_args') {
-      return [];
-    }
-
-    if (command === 'probe_file') {
-      const targetPath = String(payload.path ?? '');
-      const record = mockFiles.get(targetPath);
-      if (!record) {
-        throw JSON.stringify({ code: 'NOT_FOUND', message: `Mock file not found: ${targetPath}` });
+      if (command === 'startup_args') {
+        return [];
       }
-      const probe: FileProbe = {
-        filePath: targetPath,
-        fileSizeBytes: record.isLargeText ? 8_400_000 : record.content.length,
-        isBinary: false,
-        isLargeText: record.isLargeText,
-        isReadOnly: record.isReadOnly,
-        lineEnding: record.content.includes('\r\n') ? 'CRLF' : 'LF',
-        estimatedLines: record.content.split(/\r?\n/).length,
-      };
-      return probe;
-    }
 
-    if (command === 'read_text_file') {
-      const targetPath = String(payload.path ?? '');
-      return mockFiles.get(targetPath)?.content ?? '';
-    }
+      if (command === 'probe_file') {
+        const targetPath = String(payload.path ?? '');
+        const record = mockFiles.get(targetPath);
+        if (!record) {
+          throw JSON.stringify({ code: 'NOT_FOUND', message: `Mock file not found: ${targetPath}` });
+        }
+        const probe: FileProbe = {
+          filePath: targetPath,
+          fileSizeBytes: record.isLargeText ? MOCK_LARGE_FILE_BYTES : record.content.length,
+          isBinary: false,
+          isLargeText: record.isLargeText,
+          isReadOnly: record.isReadOnly,
+          lineEnding: record.content.includes('\r\n') ? 'CRLF' : 'LF',
+          estimatedLines: record.content.split(/\r?\n/).length,
+        };
+        return probe;
+      }
 
-    if (command === 'read_text_file_window') {
-      const targetPath = String(payload.path ?? '');
-      const startLine = Number(payload.startLine ?? 0);
-      const lineCount = Number(payload.lineCount ?? 200);
-      const allLines = (mockFiles.get(targetPath)?.content ?? '').split(/\r?\n/);
-      const slice = allLines.slice(startLine, startLine + lineCount);
-      const result: TextWindow = {
-        startLine,
-        totalLines: allLines.length,
-        lines: slice,
-        hasMore: startLine + slice.length < allLines.length,
-      };
-      return result;
-    }
+      if (command === 'read_text_file') {
+        const targetPath = String(payload.path ?? '');
+        return mockFiles.get(targetPath)?.content ?? '';
+      }
 
-    if (command === 'save_text_file') {
-      const targetPath = String(payload.path ?? '');
-      const nextContent = String(payload.content ?? '');
-      const existing = mockFiles.get(targetPath);
-      mockFiles.set(targetPath, {
-        content: nextContent,
-        isReadOnly: existing?.isReadOnly ?? false,
-        isLargeText: existing?.isLargeText ?? false,
-      });
+      if (command === 'read_text_file_window') {
+        const targetPath = String(payload.path ?? '');
+        const startLine = Number(payload.startLine ?? 0);
+        const lineCount = Number(payload.lineCount ?? DEFAULT_MOCK_WINDOW_LINES);
+        const allLines = (mockFiles.get(targetPath)?.content ?? '').split(/\r?\n/);
+        const slice = allLines.slice(startLine, startLine + lineCount);
+        const result: TextWindow = {
+          startLine,
+          totalLines: allLines.length,
+          lines: slice,
+          hasMore: startLine + slice.length < allLines.length,
+        };
+        return result;
+      }
+
+      if (command === 'save_text_file') {
+        const targetPath = String(payload.path ?? '');
+        const nextContent = String(payload.content ?? '');
+        const existing = mockFiles.get(targetPath);
+        mockFiles.set(targetPath, {
+          content: nextContent,
+          isReadOnly: existing?.isReadOnly ?? false,
+          isLargeText: existing?.isLargeText ?? false,
+        });
+        return null;
+      }
+
+      if (command === 'query_csv_page') {
+        const targetPath = String(payload.path ?? '');
+        const searchQuery = String(payload.searchQuery ?? '');
+        return buildCsvTabularPage(mockFiles.get(targetPath)?.content ?? '', searchQuery);
+      }
+
+      if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|ask') {
+        return true;
+      }
+
       return null;
-    }
-
-    if (command === 'query_csv_page') {
-      const targetPath = String(payload.path ?? '');
-      const searchQuery = String(payload.searchQuery ?? '');
-      return buildCsvTabularPage(mockFiles.get(targetPath)?.content ?? '', searchQuery);
-    }
-
-    if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|ask') {
-      return true;
-    }
-
-    if (command === 'plugin:event|listen') {
-      return 1;
-    }
-
-    return null;
-  });
+    },
+    { shouldMockEvents: true },
+  );
 
   window.__BLINKDOC_TEST__ = {
     openMockFile: async (filePath: string) => {
@@ -212,8 +215,8 @@ export async function installDevBrowserMockIfNeeded(options: {
       for (let idx = 0; idx < count; idx++) {
         const fileName = baseNames[idx % baseNames.length];
         const filePath =
-          idx < 5
-            ? Array.from(mockFiles.keys())[idx]
+          idx < seedPaths.length
+            ? seedPaths[idx]
             : `/workspace/stress/${idx + 1}-${fileName}`;
         if (!mockFiles.has(filePath)) {
           mockFiles.set(filePath, {

@@ -15,6 +15,7 @@
     isInvisiblesVisible: boolean;
     onRegisterHandle: (handle: ViewerHandle | null) => void;
     onContentChange: (newContent: string) => void;
+    onBinaryBytesChange: (nextBytes: Uint8Array) => void;
     onDirtyChange: (isDirty: boolean) => void;
     onFilePathChange: (newPath: string) => void;
     onCursorChange: (position: CursorPosition) => void;
@@ -75,6 +76,7 @@
       isInvisiblesVisible={props.isInvisiblesVisible}
       onRegisterHandle={props.onRegisterHandle}
       onContentChange={props.onContentChange}
+      onBinaryBytesChange={props.onBinaryBytesChange}
       onDirtyChange={props.onDirtyChange}
       onFilePathChange={props.onFilePathChange}
       onCursorChange={props.onCursorChange}

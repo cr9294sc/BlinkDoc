@@ -21,6 +21,7 @@
     tab,
     isReadOnly,
     onRegisterHandle,
+    onBinaryBytesChange,
     onDirtyChange,
     onFilePathChange,
     onNotify,
@@ -120,7 +121,7 @@
       const outputBytes = await buildPatchedWorkbookBytes({ sourceBytes, sheetPatches });
       await saveBinaryDocument(targetPath, outputBytes);
 
-      tab.binaryBytes = outputBytes;
+      onBinaryBytesChange(outputBytes);
       sheetPatches = new Map();
       onDirtyChange(false);
       if (targetPath !== tab.filePath) {

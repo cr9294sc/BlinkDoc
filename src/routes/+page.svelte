@@ -40,6 +40,8 @@
     togglePinTab,
     toggleTabLineEnding,
     toggleTabUserLock,
+    updateTabBinaryBytes,
+    updateTabCursorPos,
     updateTabDirtyState,
     updateTabFilePath,
     updateTabTextContent,
@@ -170,11 +172,10 @@
     isInvisiblesVisible={getInvisiblesVisible()}
     onRegisterHandle={setActiveViewerHandle}
     onContentChange={updateTabTextContent}
+    onBinaryBytesChange={updateTabBinaryBytes}
     onDirtyChange={updateTabDirtyState}
     onFilePathChange={updateTabFilePath}
-    onCursorChange={(pos) => {
-      if (activeTab) activeTab.cursorPos = pos;
-    }}
+    onCursorChange={updateTabCursorPos}
     onNotify={showToast}
   />
   <StatusBar

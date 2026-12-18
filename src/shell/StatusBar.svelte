@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { Info, Lock, LockOpen, Moon, Sun, X } from '@lucide/svelte';
+  import Info from '@lucide/svelte/icons/info';
+  import Lock from '@lucide/svelte/icons/lock';
+  import LockOpen from '@lucide/svelte/icons/lock-open';
+  import Moon from '@lucide/svelte/icons/moon';
+  import Sun from '@lucide/svelte/icons/sun';
+  import X from '@lucide/svelte/icons/x';
   import { getLocale, t } from '$lib/i18n/index.svelte';
   import { getTabReadOnlyReason } from '$lib/state/tabs.svelte';
   import type { DocumentTab, LocaleCode, ThemePreference } from '$lib/types/document';
@@ -386,7 +391,7 @@
     border: none;
     border-radius: var(--radius-sm);
     background: var(--accent-color);
-    color: #ffffff;
+    color: var(--on-accent-text);
     font-size: 11.5px;
     font-weight: 500;
     cursor: pointer;

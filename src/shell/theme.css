@@ -59,6 +59,12 @@ body {
   --find-mark-current-text: #ffffff;
   --danger-color: #dc2626;
   --success-color: #059669;
+  --on-accent-text: #ffffff;
+  --icon-code: #2563eb;
+  --icon-markdown: #059669;
+  --icon-word: #1d4ed8;
+  --icon-sheet: #047857;
+  --icon-pdf: #dc2626;
   --radius-sm: 6px;
   --radius-md: 8px;
   --radius-lg: 12px;
@@ -109,6 +115,11 @@ body {
   --find-mark-current-text: #ffffff;
   --danger-color: #f87171;
   --success-color: #34d399;
+  --icon-code: #60a5fa;
+  --icon-markdown: #34d399;
+  --icon-word: #3b82f6;
+  --icon-sheet: #10b981;
+  --icon-pdf: #f87171;
 }
 
 .app-shell.file-drop-glow {

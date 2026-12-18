@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { AlertCircle, Check } from '@lucide/svelte';
+  import AlertCircle from '@lucide/svelte/icons/circle-exclamation-point';
+  import Check from '@lucide/svelte/icons/check';
   import type { ToastNotification } from '$lib/state/toast.svelte';
 
   let { toasts }: { toasts: ToastNotification[] } = $props();

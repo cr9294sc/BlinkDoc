@@ -1,5 +1,25 @@
+<script module lang="ts">
+  import type { CursorPosition } from '$lib/types/document';
+
+  export interface CodeMirrorPaneHandle {
+    triggerSearch: () => void;
+    triggerGotoLine: () => void;
+  }
+
+  export interface CodeMirrorPaneProps {
+    content: string;
+    extension: string;
+    isDark: boolean;
+    isWordWrapEnabled: boolean;
+    isInvisiblesVisible: boolean;
+    onContentChange: (newContent: string) => void;
+    onCursorChange: (position: CursorPosition) => void;
+    onRegisterPaneHandle?: (handle: CodeMirrorPaneHandle | null) => void;
+  }
+</script>
+
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import {
     closeSearchPanel,
     gotoLine,
@@ -11,20 +31,9 @@
   import { oneDark } from '@codemirror/theme-one-dark';
   import { EditorView, highlightWhitespace, keymap } from '@codemirror/view';
   import { basicSetup } from 'codemirror';
+  import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { getCodeMirrorPhrases, getLocale } from '$lib/i18n/index.svelte';
-  import type { CursorPosition } from '$lib/types/document';
   import { loadLanguageExtension } from './language-loader';
-
-  interface Props {
-    content: string;
-    extension: string;
-    isDark: boolean;
-    isWordWrapEnabled: boolean;
-    isInvisiblesVisible: boolean;
-    onContentChange: (newContent: string) => void;
-    onCursorChange: (position: CursorPosition) => void;
-    onRegisterPaneHandle?: (handle: { triggerSearch: () => void; triggerGotoLine: () => void } | null) => void;
-  }
 
   let {
     content = '',
@@ -35,16 +44,18 @@
     onContentChange = () => {},
     onCursorChange = () => {},
     onRegisterPaneHandle = () => {},
-  }: Props = $props();
+  }: CodeMirrorPaneProps = $props();
 
   let editorHost: HTMLDivElement;
   let editorView: EditorView | null = null;
+  let isDisposed = false;
 
   const languageConf = new Compartment();
   const themeConf = new Compartment();
   const wordWrapConf = new Compartment();
   const invisiblesConf = new Compartment();
   const phrasesConf = new Compartment();
+  const runLanguageLoad = createLatestOnly();
 
   export function triggerSearch(): void {
     if (editorView) openSearchPanel(editorView);
@@ -56,6 +67,8 @@
 
   onMount(async () => {
     const initialLang = await loadLanguageExtension(extension);
+    if (isDisposed || !editorHost) return;
+
     const state = EditorState.create({
       doc: content,
       extensions: [
@@ -118,6 +131,7 @@
   });
 
   onDestroy(() => {
+    isDisposed = true;
     onRegisterPaneHandle(null);
     editorView?.destroy();
     editorView = null;
@@ -126,8 +140,17 @@
   $effect(() => {
     const ext = extension;
     if (!editorView) return;
-    loadLanguageExtension(ext).then((langExt) => {
-      editorView?.dispatch({ effects: languageConf.reconfigure(langExt) });
+    void untrack(async () => {
+      try {
+        const langExt = await runLanguageLoad(() => loadLanguageExtension(ext));
+        if (!isDisposed && editorView) {
+          editorView.dispatch({ effects: languageConf.reconfigure(langExt) });
+        }
+      } catch (reason) {
+        if (!isAbortError(reason)) {
+          // Keep current language mode if lazy language chunk fails to load.
+        }
+      }
     });
   });
 

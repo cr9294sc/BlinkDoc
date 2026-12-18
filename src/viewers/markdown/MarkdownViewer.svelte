@@ -4,6 +4,7 @@
   import { t } from '$lib/i18n/index.svelte';
   import type { ViewerProps } from '$lib/types/viewer';
   import FindBar from '../shared/FindBar.svelte';
+  import type { CodeMirrorPaneHandle, CodeMirrorPaneProps } from '../text/CodeMirrorPane.svelte';
 
   let {
     tab,
@@ -17,10 +18,8 @@
   }: ViewerProps = $props();
 
   let renderedHtml = $state('');
-  let editorPaneComponent = $state<Component<any> | null>(null);
-  let editorPaneHandle = $state<{ triggerSearch: () => void; triggerGotoLine: () => void } | null>(
-    null,
-  );
+  let editorPaneComponent = $state<Component<CodeMirrorPaneProps> | null>(null);
+  let editorPaneHandle = $state<CodeMirrorPaneHandle | null>(null);
   let previewContainer = $state<HTMLDivElement | null>(null);
   let findBarRef = $state<{ focusInput?: () => Promise<void> } | null>(null);
 
@@ -103,9 +102,7 @@
       {isInvisiblesVisible}
       {onContentChange}
       {onCursorChange}
-      onRegisterPaneHandle={(
-        handle: { triggerSearch: () => void; triggerGotoLine: () => void } | null,
-      ) => (editorPaneHandle = handle)}
+      onRegisterPaneHandle={(handle) => (editorPaneHandle = handle)}
     />
   {:else}
     <FindBar

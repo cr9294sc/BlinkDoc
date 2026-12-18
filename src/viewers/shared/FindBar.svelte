@@ -1,6 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { ArrowDown, ArrowUp, Search, X } from '@lucide/svelte';
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import Search from '@lucide/svelte/icons/search';
+  import X from '@lucide/svelte/icons/x';
   import { t } from '$lib/i18n/index.svelte';
 
   const FIND_NAV_ICON_SIZE_PX = 13;

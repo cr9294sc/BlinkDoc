@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { X } from '@lucide/svelte';
+  import X from '@lucide/svelte/icons/x';
   import { t } from '$lib/i18n/index.svelte';
   import type { RecentDocument } from '$lib/types/document';
 

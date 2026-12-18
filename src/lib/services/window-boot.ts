@@ -12,12 +12,14 @@ export async function mountWindowLifecycle(options: {
   if (openParam) {
     await options.onOpenFilePath(openParam);
   } else {
+    // Non-Tauri browser dev preview lacks `startup_args`; fall back cleanly to empty args.
     const cliArgs = await fetchStartupArgs().catch(() => []);
     if (cliArgs[1] && !cliArgs[1].startsWith('--')) {
       await options.onOpenFilePath(cliArgs[1]);
     }
   }
 
+  // Event listener registration can fail under stripped browser mocks; return a no-op unlisten.
   const unlistenCli = await listenOpenFileEvent((filePath) => {
     void options.onOpenFilePath(filePath);
   }).catch(() => () => {});
@@ -26,6 +28,7 @@ export async function mountWindowLifecycle(options: {
   try {
     appWindow = getCurrentWindow();
   } catch {
+    // Browser-only dev sessions do not run inside a native Tauri window container.
     appWindow = null;
   }
 
@@ -38,6 +41,7 @@ export async function mountWindowLifecycle(options: {
           await appWindow.destroy();
         }
       })
+      // Window close hooks are unsupported in browser mock windows.
       .catch(() => {});
 
     await appWindow
@@ -49,6 +53,7 @@ export async function mountWindowLifecycle(options: {
           await options.onOpenDroppedPaths(event.payload.paths);
         }
       })
+      // Native drag-drop events are unavailable outside the Tauri webview host.
       .catch(() => {});
   }
 

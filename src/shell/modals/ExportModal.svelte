@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { Copy, Printer, Save, X } from '@lucide/svelte';
+  import Copy from '@lucide/svelte/icons/copy';
+  import Printer from '@lucide/svelte/icons/printer';
+  import Save from '@lucide/svelte/icons/save';
+  import X from '@lucide/svelte/icons/x';
   import { t } from '$lib/i18n/index.svelte';
 
   const CARD_ICON_SIZE_PX = 18;
