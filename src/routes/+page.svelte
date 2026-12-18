@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { t } from '$lib/i18n/index.svelte';
   import { copyPlainText, escapeHtml, printHtmlDocument } from '$lib/services/export';
-  import { openDocumentWindow } from '$lib/services/ipc';
+  import { openDocumentWindow, queryIsDirectory } from '$lib/services/ipc';
   import { createShortcutHandler } from '$lib/services/shortcuts';
   import { mountWindowLifecycle } from '$lib/services/window-boot';
   import {
@@ -11,6 +11,8 @@
     getThemePreference,
     getWordWrapEnabled,
     isDarkTheme,
+    MAX_SIDEBAR_WIDTH_PX,
+    MIN_SIDEBAR_WIDTH_PX,
     toggleInvisiblesPreference,
     toggleThemePreference,
     toggleWordWrapPreference,
@@ -47,12 +49,33 @@
     updateTabTextContent,
   } from '$lib/state/tabs.svelte';
   import { getToasts, showToast } from '$lib/state/toast.svelte';
+  import {
+    createDirectoryInWorkspace,
+    createFileInWorkspace,
+    expandDirectory,
+    getSelectedTreePath,
+    getVisibleTreeNodes,
+    getWorkspaceRootName,
+    getWorkspaceRootPath,
+    getWorkspaceSidebarWidthPx,
+    isRootDirectoryLoading,
+    isWorkspaceSidebarOpen,
+    openWorkspaceFolder,
+    openWorkspaceViaDialog,
+    refreshDirectory,
+    renameWorkspaceEntryAction,
+    selectTreeEntry,
+    setWorkspaceSidebarWidth,
+    toggleDirectoryExpanded,
+    toggleWorkspaceSidebar,
+  } from '$lib/state/workspace.svelte';
   import { assertViewerRegistryValid } from '$lib/viewers/registry';
   import DropOverlay from '../shell/DropOverlay.svelte';
   import AboutModal from '../shell/modals/AboutModal.svelte';
   import ExportModal from '../shell/modals/ExportModal.svelte';
   import RecentsModal from '../shell/modals/RecentsModal.svelte';
   import ToastStack from '../shell/modals/ToastStack.svelte';
+  import Sidebar from '../shell/Sidebar.svelte';
   import StatusBar from '../shell/StatusBar.svelte';
   import TabBar from '../shell/TabBar.svelte';
   import TitleBar from '../shell/TitleBar.svelte';
@@ -65,6 +88,10 @@
   let isRecentsModalOpen = $state(false);
   let isAboutModalOpen = $state(false);
   let isDraggingFiles = $state(false);
+  let isResizingSidebar = $state(false);
+
+  let workbenchBodyEl = $state<HTMLDivElement | null>(null);
+  let pendingSidebarWidthPx = getWorkspaceSidebarWidthPx();
 
   let activeTab = $derived(getActiveTab());
   let windowTitle = $derived(
@@ -82,10 +109,55 @@
     onGotoLine: () => getActiveViewerHandle()?.triggerGotoLine?.(),
     onOpenExport: () => (isExportModalOpen = true),
     onOpenRecents: () => (isRecentsModalOpen = true),
+    onToggleSidebar: toggleWorkspaceSidebar,
     onToggleWordWrap: () => toggleWordWrapPreference(),
     onToggleInvisibles: () => toggleInvisiblesPreference(),
     onCycleTab: cycleActiveTab,
   });
+
+  async function handleDroppedPaths(droppedPaths: string[]): Promise<void> {
+    const filePaths: string[] = [];
+    for (const candidatePath of droppedPaths) {
+      const isDir = await queryIsDirectory(candidatePath).catch(() => false);
+      if (isDir) {
+        await openWorkspaceFolder(candidatePath);
+      } else {
+        filePaths.push(candidatePath);
+      }
+    }
+    if (filePaths.length > 0) {
+      await openDroppedFiles(filePaths);
+    }
+  }
+
+  function handleSplitterPointerDown(event: PointerEvent): void {
+    if (event.button !== 0 || !workbenchBodyEl) return;
+    event.preventDefault();
+    isResizingSidebar = true;
+    pendingSidebarWidthPx = getWorkspaceSidebarWidthPx();
+
+    const bodyRect = workbenchBodyEl.getBoundingClientRect();
+
+    const handlePointerMove = (moveEvent: PointerEvent): void => {
+      if (!workbenchBodyEl) return;
+      const rawWidth = Math.round(moveEvent.clientX - bodyRect.left);
+      pendingSidebarWidthPx = Math.max(
+        MIN_SIDEBAR_WIDTH_PX,
+        Math.min(MAX_SIDEBAR_WIDTH_PX, rawWidth),
+      );
+      workbenchBodyEl.style.setProperty('--sidebar-width', `${pendingSidebarWidthPx}px`);
+    };
+
+    const handlePointerUp = (): void => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      isResizingSidebar = false;
+      setWorkspaceSidebarWidth(pendingSidebarWidthPx);
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+  }
 
   async function handleExportPdf(): Promise<void> {
     if (!activeTab) return;
@@ -117,12 +189,13 @@
         const { installDevBrowserMockIfNeeded } = await import('$lib/services/dev-browser-mock');
         await installDevBrowserMockIfNeeded({
           onOpenDocument: openDocumentByPath,
+          onOpenWorkspace: openWorkspaceFolder,
         });
       }
       await restoreSessionTabs();
       cleanup = await mountWindowLifecycle({
         onOpenFilePath: openDocumentByPath,
-        onOpenDroppedPaths: openDroppedFiles,
+        onOpenDroppedPaths: handleDroppedPaths,
         onDragHoverChange: (isHovering) => (isDraggingFiles = isHovering),
         shouldConfirmClose: hasAnyUnsavedTab,
       });
@@ -139,6 +212,9 @@
   <TitleBar
     {windowTitle}
     {activeTab}
+    isSidebarOpen={isWorkspaceSidebarOpen()}
+    onToggleSidebar={toggleWorkspaceSidebar}
+    onOpenFolder={openWorkspaceViaDialog}
     onOpenFile={openDocumentViaDialog}
     onSave={() => saveActiveTab({ saveAsCopy: false })}
     onOpenExport={() => (isExportModalOpen = true)}
@@ -165,19 +241,58 @@
     onDetachToNewWindow={detachTabToNewWindow}
     onNewWindow={() => openDocumentWindow()}
   />
-  <ViewerHost
-    tab={activeTab}
-    isDark={isDarkTheme()}
-    isWordWrapEnabled={getWordWrapEnabled()}
-    isInvisiblesVisible={getInvisiblesVisible()}
-    onRegisterHandle={setActiveViewerHandle}
-    onContentChange={updateTabTextContent}
-    onBinaryBytesChange={updateTabBinaryBytes}
-    onDirtyChange={updateTabDirtyState}
-    onFilePathChange={updateTabFilePath}
-    onCursorChange={updateTabCursorPos}
-    onNotify={showToast}
-  />
+
+  <div
+    class="workbench-body"
+    class:resizing-sidebar={isResizingSidebar}
+    bind:this={workbenchBodyEl}
+    style="--sidebar-width: {getWorkspaceSidebarWidthPx()}px;"
+  >
+    {#if isWorkspaceSidebarOpen()}
+      <Sidebar
+        rootPath={getWorkspaceRootPath()}
+        rootName={getWorkspaceRootName()}
+        nodes={getVisibleTreeNodes()}
+        selectedPath={getSelectedTreePath()}
+        activeFilePath={activeTab?.filePath ?? null}
+        isRootLoading={isRootDirectoryLoading()}
+        onOpenFolder={openWorkspaceViaDialog}
+        onSelectEntry={selectTreeEntry}
+        onToggleDirectory={toggleDirectoryExpanded}
+        onExpandDirectory={expandDirectory}
+        onOpenFile={openDocumentByPath}
+        onCreateFile={createFileInWorkspace}
+        onCreateDirectory={createDirectoryInWorkspace}
+        onRenameEntry={renameWorkspaceEntryAction}
+        onRefreshDirectory={refreshDirectory}
+      />
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div
+        class="sidebar-splitter"
+        class:dragging={isResizingSidebar}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize Sidebar"
+        onpointerdown={handleSplitterPointerDown}
+      ></div>
+    {/if}
+
+    <ViewerHost
+      tab={activeTab}
+      isDark={isDarkTheme()}
+      isWordWrapEnabled={getWordWrapEnabled()}
+      isInvisiblesVisible={getInvisiblesVisible()}
+      onRegisterHandle={setActiveViewerHandle}
+      onContentChange={updateTabTextContent}
+      onBinaryBytesChange={updateTabBinaryBytes}
+      onDirtyChange={updateTabDirtyState}
+      onFilePathChange={updateTabFilePath}
+      onCursorChange={updateTabCursorPos}
+      onNotify={showToast}
+    />
+  </div>
+
   <StatusBar
     {activeTab}
     theme={getThemePreference()}
@@ -206,3 +321,46 @@
   <AboutModal isVisible={isAboutModalOpen} onClose={() => (isAboutModalOpen = false)} />
   <ToastStack toasts={getToasts()} />
 </main>
+
+<style>
+  .workbench-body {
+    flex: 1;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .workbench-body.resizing-sidebar {
+    cursor: col-resize;
+  }
+
+  .workbench-body.resizing-sidebar :global(.viewer-host) {
+    pointer-events: none;
+  }
+
+  .sidebar-splitter {
+    position: relative;
+    width: 1px;
+    height: 100%;
+    align-self: stretch;
+    background: var(--border-subtle);
+    cursor: col-resize;
+    flex-shrink: 0;
+    z-index: 15;
+    transition: background-color 110ms ease;
+  }
+
+  .sidebar-splitter::after {
+    content: '';
+    position: absolute;
+    inset: 0 -2px;
+    width: 5px;
+  }
+
+  .sidebar-splitter:hover,
+  .sidebar-splitter.dragging {
+    background: var(--accent-color);
+  }
+</style>

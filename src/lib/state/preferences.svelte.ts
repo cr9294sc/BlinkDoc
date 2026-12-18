@@ -5,6 +5,9 @@ import type { LocaleCode, RecentDocument, ThemePreference } from '$lib/types/doc
 const PREFERENCES_STORAGE_KEY = 'blinkdoc-preferences-v1';
 const PREFERENCES_SCHEMA_VERSION = 1;
 const MAX_RECENT_DOCUMENTS = 15;
+export const DEFAULT_SIDEBAR_WIDTH_PX = 240;
+export const MIN_SIDEBAR_WIDTH_PX = 180;
+export const MAX_SIDEBAR_WIDTH_PX = 420;
 
 interface PersistedPreferences {
   version: number;
@@ -12,7 +15,15 @@ interface PersistedPreferences {
   locale: LocaleCode;
   isWordWrapEnabled: boolean;
   isInvisiblesVisible: boolean;
+  sidebarWidthPx: number;
   recentDocuments: RecentDocument[];
+}
+
+function clampSidebarWidthPx(rawWidth: unknown): number {
+  if (typeof rawWidth !== 'number' || Number.isNaN(rawWidth)) {
+    return DEFAULT_SIDEBAR_WIDTH_PX;
+  }
+  return Math.max(MIN_SIDEBAR_WIDTH_PX, Math.min(MAX_SIDEBAR_WIDTH_PX, Math.round(rawWidth)));
 }
 
 function detectSystemThemePreference(): ThemePreference {
@@ -29,6 +40,7 @@ function createDefaultPreferences(): PersistedPreferences {
     locale: getLocale(),
     isWordWrapEnabled: false,
     isInvisiblesVisible: false,
+    sidebarWidthPx: DEFAULT_SIDEBAR_WIDTH_PX,
     recentDocuments: [],
   };
 }
@@ -52,6 +64,7 @@ function loadPreferencesFromStorage(): PersistedPreferences {
       locale: parsed.locale === 'zh-CN' || parsed.locale === 'en' ? parsed.locale : defaults.locale,
       isWordWrapEnabled: typeof parsed.isWordWrapEnabled === 'boolean' ? parsed.isWordWrapEnabled : defaults.isWordWrapEnabled,
       isInvisiblesVisible: typeof parsed.isInvisiblesVisible === 'boolean' ? parsed.isInvisiblesVisible : defaults.isInvisiblesVisible,
+      sidebarWidthPx: clampSidebarWidthPx(parsed.sidebarWidthPx),
       recentDocuments: Array.isArray(parsed.recentDocuments)
         ? parsed.recentDocuments.filter(isValidRecentDocument).slice(0, MAX_RECENT_DOCUMENTS)
         : defaults.recentDocuments,
@@ -93,6 +106,7 @@ function migrateLegacyPreferences(defaults: PersistedPreferences): PersistedPref
     locale: legacyLocale === 'zh-CN' || legacyLocale === 'zh' ? 'zh-CN' : legacyLocale === 'en' ? 'en' : defaults.locale,
     isWordWrapEnabled: legacyWrap === 'true',
     isInvisiblesVisible: legacyInvisibles === 'true',
+    sidebarWidthPx: DEFAULT_SIDEBAR_WIDTH_PX,
     recentDocuments,
   };
 }
@@ -113,6 +127,7 @@ setLocale(initialPrefs.locale);
 let themePreference = $state<ThemePreference>(initialPrefs.theme);
 let isWordWrapEnabled = $state<boolean>(initialPrefs.isWordWrapEnabled);
 let isInvisiblesVisible = $state<boolean>(initialPrefs.isInvisiblesVisible);
+let sidebarWidthPx = $state<number>(initialPrefs.sidebarWidthPx);
 let recentDocuments = $state<RecentDocument[]>(initialPrefs.recentDocuments);
 
 function persistPreferences(): void {
@@ -123,6 +138,7 @@ function persistPreferences(): void {
     locale: getLocale(),
     isWordWrapEnabled,
     isInvisiblesVisible,
+    sidebarWidthPx,
     recentDocuments,
   };
   try {
@@ -168,6 +184,16 @@ export function toggleInvisiblesPreference(): boolean {
   isInvisiblesVisible = !isInvisiblesVisible;
   persistPreferences();
   return isInvisiblesVisible;
+}
+
+export function getSidebarWidthPx(): number {
+  return sidebarWidthPx;
+}
+
+export function updateSidebarWidthPx(nextWidthPx: number): number {
+  sidebarWidthPx = clampSidebarWidthPx(nextWidthPx);
+  persistPreferences();
+  return sidebarWidthPx;
 }
 
 export function getRecentDocuments(): RecentDocument[] {

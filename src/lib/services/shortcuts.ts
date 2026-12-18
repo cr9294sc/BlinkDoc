@@ -9,6 +9,7 @@ export interface ShortcutActions {
   onGotoLine: () => void;
   onOpenExport: () => void;
   onOpenRecents: () => void;
+  onToggleSidebar: () => void;
   onToggleWordWrap: () => void;
   onToggleInvisibles: () => void;
   onCycleTab: (direction: 'next' | 'prev') => void;
@@ -62,6 +63,11 @@ export function createShortcutHandler(actions: ShortcutActions): (event: Keyboar
     if (isPrimaryMod && key === 'e') {
       event.preventDefault();
       actions.onOpenExport();
+      return;
+    }
+    if (isPrimaryMod && key === 'b') {
+      event.preventDefault();
+      actions.onToggleSidebar();
       return;
     }
     if (isPrimaryMod && key === 'r') {

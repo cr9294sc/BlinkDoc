@@ -33,7 +33,13 @@ pub fn run() {
             commands::window::startup_args,
             commands::window::open_document_window,
             commands::shell::reveal_in_explorer,
-            commands::shell::open_parent_folder
+            commands::shell::open_parent_folder,
+            commands::shell::open_with_default_app,
+            commands::workspace::read_dir_entries,
+            commands::workspace::is_directory,
+            commands::workspace::create_file,
+            commands::workspace::create_dir,
+            commands::workspace::rename_entry
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

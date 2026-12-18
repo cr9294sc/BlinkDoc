@@ -3,6 +3,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   CellPatch,
+  DirectoryEntry,
   ExcelSheetSummary,
   FileProbe,
   TabularPage,
@@ -13,6 +14,8 @@ export type IpcErrorCode =
   | 'INVALID_PATH'
   | 'NOT_FOUND'
   | 'NOT_A_FILE'
+  | 'NOT_A_DIRECTORY'
+  | 'ALREADY_EXISTS'
   | 'BINARY_FILE'
   | 'TOO_LARGE'
   | 'FILE_LOCKED'
@@ -174,6 +177,48 @@ export async function revealInExplorer(filePath: string): Promise<void> {
 
 export async function openParentFolder(filePath: string): Promise<void> {
   await invokeChecked<void>('open_parent_folder', { path: filePath });
+}
+
+export async function openWithDefaultApp(filePath: string): Promise<void> {
+  await invokeChecked<void>('open_with_default_app', { path: filePath });
+}
+
+export async function queryDirectoryEntries(directoryPath: string): Promise<DirectoryEntry[]> {
+  return invokeChecked<DirectoryEntry[]>('read_dir_entries', { path: directoryPath });
+}
+
+export async function queryIsDirectory(targetPath: string): Promise<boolean> {
+  return invokeChecked<boolean>('is_directory', { path: targetPath });
+}
+
+export async function createWorkspaceFile(
+  parentDir: string,
+  fileName: string,
+): Promise<DirectoryEntry> {
+  return invokeChecked<DirectoryEntry>('create_file', { parentDir, fileName });
+}
+
+export async function createWorkspaceDirectory(
+  parentDir: string,
+  dirName: string,
+): Promise<DirectoryEntry> {
+  return invokeChecked<DirectoryEntry>('create_dir', { parentDir, dirName });
+}
+
+export async function renameWorkspaceEntry(
+  oldPath: string,
+  newName: string,
+): Promise<DirectoryEntry> {
+  return invokeChecked<DirectoryEntry>('rename_entry', { oldPath, newName });
+}
+
+export async function openFolderDialog(title: string): Promise<string | null> {
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title,
+  });
+  return typeof selected === 'string' ? selected : null;
 }
 
 export async function openDocumentDialog(title: string): Promise<string | null> {

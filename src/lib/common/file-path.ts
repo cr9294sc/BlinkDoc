@@ -13,8 +13,19 @@ export function getFileExtension(filePathOrName: string): string {
 
 export function getParentDirectory(filePath: string): string {
   const lastSlash = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
-  if (lastSlash <= 0) return '';
+  if (lastSlash < 0) return '';
+  if (lastSlash === 0) return '/';
   return filePath.slice(0, lastSlash);
+}
+
+export function joinChildPath(parentDirectory: string, childName: string): string {
+  const separator = parentDirectory.includes('\\') && !parentDirectory.includes('/') ? '\\' : '/';
+  const trimmedParent =
+    parentDirectory.length > 1 ? parentDirectory.replace(/[\\/]+$/, '') : parentDirectory;
+  if (trimmedParent === '/' || trimmedParent === '\\') {
+    return `${trimmedParent}${childName}`;
+  }
+  return `${trimmedParent}${separator}${childName}`;
 }
 
 export function toSafeFileBaseName(rawTitle: string): string {

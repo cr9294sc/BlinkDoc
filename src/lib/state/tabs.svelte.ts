@@ -257,6 +257,27 @@ export function updateTabFilePath(newPath: string): void {
   recordRecentDocument(newPath);
 }
 
+export function updateOpenTabPathAfterRename(oldPath: string, nextPath: string): void {
+  const normalizedOldPrefixSlash = `${oldPath}/`;
+  const normalizedOldPrefixBackslash = `${oldPath}\\`;
+
+  for (const tab of tabs) {
+    if (!tab.filePath) continue;
+    if (tab.filePath === oldPath) {
+      tab.filePath = nextPath;
+      tab.title = getFileName(nextPath) || tab.title;
+      tab.extension = getFileExtension(nextPath);
+      continue;
+    }
+    if (
+      tab.filePath.startsWith(normalizedOldPrefixSlash) ||
+      tab.filePath.startsWith(normalizedOldPrefixBackslash)
+    ) {
+      tab.filePath = `${nextPath}${tab.filePath.slice(oldPath.length)}`;
+    }
+  }
+}
+
 export function toggleTabLineEnding(): void {
   const current = getActiveTab();
   if (!current || current.isBinaryDocument || isTabReadOnly(current)) return;

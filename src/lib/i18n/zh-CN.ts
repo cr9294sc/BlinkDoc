@@ -90,6 +90,21 @@ export const zhCnMessages = {
   close_dirty_prompt: '存在未保存的修改，确定仍要退出 BlinkDoc 吗？',
   toggle_theme: '切换主题',
   toggle_locale: '切换语言',
+  explorer: '资源管理器',
+  open_folder: '打开文件夹',
+  toggle_sidebar: '切换侧栏',
+  new_file: '新建文件',
+  new_folder: '新建文件夹',
+  rename: '重命名',
+  refresh_dir: '刷新目录',
+  empty_folder: '空文件夹',
+  no_folder_open: '尚未打开工作区文件夹',
+  no_folder_hint: '点击上方按钮或直接拖入文件夹即可按需浏览文件。',
+  name_exists_error: '该名称已存在。',
+  invalid_name_error: '名称无效，不能包含路径分隔符或特殊字符。',
+  lazy_dir_badge: 'lazy',
+  create_file_placeholder: '输入文件名，回车确认',
+  create_dir_placeholder: '输入文件夹名，回车确认',
 } as const;
 
 export type MessageKey = keyof typeof zhCnMessages;

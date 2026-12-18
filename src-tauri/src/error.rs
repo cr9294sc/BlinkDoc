@@ -7,6 +7,8 @@ pub enum ErrorCode {
     InvalidPath,
     NotFound,
     NotAFile,
+    NotADirectory,
+    AlreadyExists,
     BinaryFile,
     TooLarge,
     FileLocked,
@@ -35,6 +37,7 @@ impl AppError {
         let code = match err.kind() {
             std::io::ErrorKind::NotFound => ErrorCode::NotFound,
             std::io::ErrorKind::PermissionDenied => ErrorCode::PermissionDenied,
+            std::io::ErrorKind::AlreadyExists => ErrorCode::AlreadyExists,
             _ => ErrorCode::IoError,
         };
         Self::new(code, err.to_string())

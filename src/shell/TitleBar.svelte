@@ -1,9 +1,5 @@
 <script lang="ts">
-  import FolderOpen from '@lucide/svelte/icons/folder-open';
-  import History from '@lucide/svelte/icons/rotate-ccw-clock';
-  import Save from '@lucide/svelte/icons/save';
-  import Search from '@lucide/svelte/icons/search';
-  import Share from '@lucide/svelte/icons/share';
+  import { FilePlus2, FolderOpen, History, PanelLeft, Save, Search, Share } from '@lucide/svelte';
   import { t } from '$lib/i18n/index.svelte';
   import type { DocumentTab } from '$lib/types/document';
 
@@ -13,6 +9,9 @@
   interface Props {
     windowTitle: string;
     activeTab: DocumentTab | undefined;
+    isSidebarOpen: boolean;
+    onToggleSidebar: () => void;
+    onOpenFolder: () => void;
     onOpenFile: () => void;
     onSave: () => void;
     onOpenExport: () => void;
@@ -20,17 +19,44 @@
     onFind: () => void;
   }
 
-  let { windowTitle, activeTab, onOpenFile, onSave, onOpenExport, onOpenRecents, onFind }: Props =
-    $props();
+  let {
+    windowTitle,
+    activeTab,
+    isSidebarOpen,
+    onToggleSidebar,
+    onOpenFolder,
+    onOpenFile,
+    onSave,
+    onOpenExport,
+    onOpenRecents,
+    onFind,
+  }: Props = $props();
 </script>
 
 <header data-tauri-drag-region class="titlebar glass-chrome">
   <div class="titlebar-group">
     <button
       class="ghost-btn"
+      class:active={isSidebarOpen}
+      onclick={onToggleSidebar}
+      title={`${t('toggle_sidebar')} (Ctrl+B)`}
+      aria-label={t('toggle_sidebar')}
+    >
+      <PanelLeft size={TOOLBAR_ICON_SIZE_PX} strokeWidth={TOOLBAR_ICON_STROKE} />
+    </button>
+    <button
+      class="ghost-btn"
       onclick={onOpenFile}
       title={`${t('open')} (Ctrl+O)`}
       aria-label={t('open')}
+    >
+      <FilePlus2 size={TOOLBAR_ICON_SIZE_PX} strokeWidth={TOOLBAR_ICON_STROKE} />
+    </button>
+    <button
+      class="ghost-btn"
+      onclick={onOpenFolder}
+      title={t('open_folder')}
+      aria-label={t('open_folder')}
     >
       <FolderOpen size={TOOLBAR_ICON_SIZE_PX} strokeWidth={TOOLBAR_ICON_STROKE} />
     </button>
@@ -110,7 +136,7 @@
   }
 
   .titlebar-spacer {
-    width: 138px;
+    width: 168px;
     flex-shrink: 0;
   }
 </style>

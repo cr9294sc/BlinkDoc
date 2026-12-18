@@ -65,6 +65,22 @@ export interface RecentDocument {
   openedAtMs: number;
 }
 
+export interface DirectoryEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  ext: string;
+  isHidden: boolean;
+  isNoise: boolean;
+}
+
+export interface FlattenedTreeNode {
+  entry: DirectoryEntry;
+  depth: number;
+  isExpanded: boolean;
+  isLoading: boolean;
+}
+
 export interface DocumentTab {
   id: string;
   title: string;
