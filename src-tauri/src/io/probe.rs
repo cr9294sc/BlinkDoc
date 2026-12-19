@@ -3,11 +3,19 @@ use crate::io::encoding::decode_text_bytes;
 use crate::io::{validate_existing_file, BINARY_PROBE_BYTES, MAX_FULL_TEXT_BYTES};
 use serde::Serialize;
 use std::fs::{File, Metadata};
-#[cfg(unix)]
-use std::fs::OpenOptions;
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
+
+#[cfg(unix)]
+const POSIX_WRITE_OK: std::ffi::c_int = 2;
+
+#[cfg(unix)]
+extern "C" {
+    fn access(path: *const std::ffi::c_char, mode: std::ffi::c_int) -> std::ffi::c_int;
+}
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,8 +123,13 @@ fn is_file_read_only(path: &Path, metadata: &Metadata) -> bool {
     }
     #[cfg(unix)]
     {
-        // On Unix, also verify effective write permission (e.g., root-owned files with mode 0644).
-        OpenOptions::new().write(true).open(path).is_err()
+        // On Unix, query effective write access via `access(W_OK)` instead of opening a writable
+        // descriptor so file watchers do not receive spurious IN_CLOSE_WRITE events.
+        let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return true;
+        };
+        // SAFETY: `c_path` is a valid NUL-terminated buffer that stays alive for the syscall.
+        unsafe { access(c_path.as_ptr(), POSIX_WRITE_OK) != 0 }
     }
     #[cfg(not(unix))]
     {

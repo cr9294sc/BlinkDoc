@@ -54,26 +54,36 @@ pub fn read_text_window(
     let clamped_count = line_count.max(1);
     let end_line = start_line.saturating_add(clamped_count);
     let mut collected_lines = Vec::with_capacity(clamped_count.min(2048));
-    let mut total_lines = 0usize;
+    let mut current_line = 0usize;
     let mut raw_buf = Vec::new();
+    let mut reached_eof = false;
 
-    loop {
+    while current_line < end_line {
         raw_buf.clear();
         let bytes_read = reader.read_until(b'\n', &mut raw_buf).map_err(AppError::from_io)?;
         if bytes_read == 0 {
+            reached_eof = true;
             break;
         }
-        if total_lines >= start_line && total_lines < end_line {
+        if current_line >= start_line {
             let trimmed = trim_line_endings(&raw_buf);
             collected_lines.push(String::from_utf8_lossy(trimmed).into_owned());
         }
-        total_lines += 1;
+        current_line += 1;
     }
 
-    let has_more = end_line < total_lines;
+    let has_more = if reached_eof {
+        false
+    } else {
+        reader
+            .fill_buf()
+            .map_err(AppError::from_io)
+            .map(|buf| !buf.is_empty())?
+    };
+
     Ok(TextWindow {
         start_line,
-        total_lines,
+        total_lines: current_line,
         lines: collected_lines,
         has_more,
     })
@@ -104,10 +114,15 @@ mod tests {
             writeln!(file, "entry-{idx}").expect("write line");
         }
 
-        let window = read_text_window(file_path.to_str().expect("utf8"), 2, 3).expect("read window");
+        let path_str = file_path.to_str().expect("utf8");
+        let window = read_text_window(path_str, 2, 3).expect("read window");
         assert_eq!(window.start_line, 2);
-        assert_eq!(window.total_lines, 10);
+        assert_eq!(window.total_lines, 5);
         assert_eq!(window.lines, vec!["entry-3", "entry-4", "entry-5"]);
         assert!(window.has_more);
+
+        let tail = read_text_window(path_str, 8, 5).expect("read tail");
+        assert_eq!(tail.lines, vec!["entry-9", "entry-10"]);
+        assert!(!tail.has_more);
     }
 }

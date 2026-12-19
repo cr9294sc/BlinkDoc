@@ -3,7 +3,8 @@ use crate::io::atomic_write::write_bytes_atomically;
 use crate::io::encoding::{decode_text_bytes, encode_text_bytes, ENCODING_UTF8};
 use crate::io::{validate_existing_file, validate_writable_target};
 use crate::parsers::{
-    build_tabular_page, map_lock_poison_error, CellPatch, FileStamp, TabularCacheState, TabularPage,
+    build_tabular_page, ensure_within_tabular_limit, map_lock_poison_error, CellPatch, FileStamp,
+    TabularCacheState, TabularPage,
 };
 use std::path::Path;
 
@@ -29,18 +30,20 @@ pub fn query_csv_page(
 ) -> Result<TabularPage, AppError> {
     let valid_path = validate_existing_file(raw_path)?;
     let stamp = FileStamp::from_path(&valid_path, raw_path)?;
+    ensure_within_tabular_limit(stamp.file_size_bytes)?;
 
     let mut guard = cache_state.csv_cache.lock().map_err(|_| map_lock_poison_error())?;
-    let is_cache_valid = guard.as_ref().is_some_and(|cached| {
+    let is_cache_valid = guard.get_mut(raw_path).is_some_and(|cached| {
         cached.stamp == stamp && delimiter_hint.map_or(true, |hint| cached.delimiter == hint)
     });
 
     if !is_cache_valid {
-        *guard = Some(parse_csv_document(&valid_path, stamp, delimiter_hint)?);
+        let parsed = parse_csv_document(&valid_path, stamp, delimiter_hint)?;
+        guard.insert(raw_path.to_string(), parsed);
     }
 
     let cached = guard
-        .as_ref()
+        .get_mut(raw_path)
         .ok_or_else(|| AppError::new(ErrorCode::ParseError, "CSV cache missing after parse."))?;
     Ok(build_tabular_page(
         &cached.headers,
@@ -96,7 +99,8 @@ pub fn apply_csv_patches(
     write_bytes_atomically(target_path, &encoded_bytes)?;
 
     let mut guard = cache_state.csv_cache.lock().map_err(|_| map_lock_poison_error())?;
-    *guard = None;
+    guard.remove(source_path);
+    guard.remove(target_path);
     Ok(())
 }
 

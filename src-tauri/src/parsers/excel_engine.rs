@@ -1,8 +1,8 @@
 use crate::error::{AppError, ErrorCode};
 use crate::io::validate_existing_file;
 use crate::parsers::{
-    build_tabular_page, map_lock_poison_error, ExcelSheetSummary, FileStamp, TabularCacheState,
-    TabularPage,
+    build_tabular_page, ensure_within_tabular_limit, map_lock_poison_error, ExcelSheetSummary,
+    FileStamp, TabularCacheState, TabularPage,
 };
 use calamine::{open_workbook_auto, Data as ExcelCell, Reader, Sheets};
 use std::collections::HashMap;
@@ -29,25 +29,36 @@ pub fn list_excel_sheets(
 ) -> Result<ExcelSheetSummary, AppError> {
     let valid_path = validate_existing_file(raw_path)?;
     let stamp = FileStamp::from_path(&valid_path, raw_path)?;
+    ensure_within_tabular_limit(stamp.file_size_bytes)?;
 
     let mut guard = cache_state
         .excel_cache
         .lock()
         .map_err(|_| map_lock_poison_error())?;
 
-    let is_cache_valid = guard.as_ref().is_some_and(|cached| cached.stamp == stamp);
+    let is_cache_valid = guard.get_mut(raw_path).is_some_and(|cached| cached.stamp == stamp);
     if !is_cache_valid {
-        let workbook = open_excel_workbook(&valid_path)?;
+        let mut workbook = open_excel_workbook(&valid_path)?;
         let sheet_names = workbook.sheet_names();
-        *guard = Some(CachedExcelWorkbook {
-            stamp,
-            sheet_names,
-            sheets: HashMap::new(),
-        });
+        let mut sheets = HashMap::new();
+        // Preload the first sheet from the already-open workbook so the immediate page query hits cache.
+        if let Some(first_sheet_name) = sheet_names.first() {
+            if let Ok(first_table) = read_sheet_table(&mut workbook, first_sheet_name) {
+                sheets.insert(first_sheet_name.clone(), first_table);
+            }
+        }
+        guard.insert(
+            raw_path.to_string(),
+            CachedExcelWorkbook {
+                stamp,
+                sheet_names,
+                sheets,
+            },
+        );
     }
 
     let cached = guard
-        .as_ref()
+        .get_mut(raw_path)
         .ok_or_else(|| AppError::new(ErrorCode::ParseError, "Workbook cache unavailable."))?;
     let active_sheet = cached.sheet_names.first().cloned().unwrap_or_default();
 
@@ -67,25 +78,29 @@ pub fn query_excel_page(
 ) -> Result<TabularPage, AppError> {
     let valid_path = validate_existing_file(raw_path)?;
     let stamp = FileStamp::from_path(&valid_path, raw_path)?;
+    ensure_within_tabular_limit(stamp.file_size_bytes)?;
 
     let mut guard = cache_state
         .excel_cache
         .lock()
         .map_err(|_| map_lock_poison_error())?;
 
-    let is_cache_valid = guard.as_ref().is_some_and(|cached| cached.stamp == stamp);
+    let is_cache_valid = guard.get_mut(raw_path).is_some_and(|cached| cached.stamp == stamp);
     if !is_cache_valid {
         let workbook = open_excel_workbook(&valid_path)?;
         let sheet_names = workbook.sheet_names();
-        *guard = Some(CachedExcelWorkbook {
-            stamp,
-            sheet_names,
-            sheets: HashMap::new(),
-        });
+        guard.insert(
+            raw_path.to_string(),
+            CachedExcelWorkbook {
+                stamp,
+                sheet_names,
+                sheets: HashMap::new(),
+            },
+        );
     }
 
     let cached = guard
-        .as_mut()
+        .get_mut(raw_path)
         .ok_or_else(|| AppError::new(ErrorCode::ParseError, "Workbook cache unavailable."))?;
 
     let target_sheet = if sheet_name.is_empty() {
