@@ -4,7 +4,6 @@ import { t } from '$lib/i18n/index.svelte';
 import {
   confirmActionDialog,
   DocumentIpcError,
-  fetchBinaryDocument,
   fetchFileMtime,
   fetchFileProbe,
   fetchTextDocument,
@@ -16,6 +15,7 @@ import {
 import type { CursorPosition, DocumentTab, OutlineHeading, ReadOnlyReason } from '$lib/types/document';
 import type { ViewerHandle, ViewerId } from '$lib/types/viewer';
 import { getDefaultViewerId, getViewerPlugin } from '$lib/viewers/registry';
+import { deleteTabBinaryBytes, hasTabBinaryBytes, setTabBinaryBytes } from './binary-store';
 import { deleteCsvDraft } from './csv-drafts';
 import {
   normalizeLineEndingsToLf,
@@ -72,7 +72,6 @@ function createBlankTab(overrides?: Partial<DocumentTab>): DocumentTab {
     filePath: null,
     content: '',
     originalContent: '',
-    binaryBytes: null,
     extension: '',
     fileSizeBytes: 0,
     isLargeText: false,
@@ -100,13 +99,15 @@ function isBlankReusableTab(candidate: DocumentTab | undefined): candidate is Do
       !candidate.filePath &&
       !candidate.isDirty &&
       candidate.content === '' &&
-      !candidate.binaryBytes,
+      !candidate.isBinaryDocument &&
+      !hasTabBinaryBytes(candidate.id),
   );
 }
 
 function removeTabAuxiliaryState(tabId: string): void {
   viewerHandlesByTabId.delete(tabId);
   deleteCsvDraft(tabId);
+  deleteTabBinaryBytes(tabId);
   if (tabId in outlineHeadingsByTabId) {
     const nextOutlines = { ...outlineHeadingsByTabId };
     delete nextOutlines[tabId];
@@ -305,13 +306,6 @@ export function updateTabDirtyStateById(tabId: string, isDirty: boolean): void {
   }
 }
 
-export function updateTabBinaryBytesById(tabId: string, bytes: Uint8Array): void {
-  const target = tabs.find((tab) => tab.id === tabId);
-  if (target) {
-    target.binaryBytes = bytes;
-  }
-}
-
 export function updateTabCursorPosById(tabId: string, position: CursorPosition): void {
   const target = tabs.find((tab) => tab.id === tabId);
   if (target) {
@@ -390,12 +384,7 @@ export async function openDocumentByPath(filePath: string): Promise<void> {
       const isBinary = BINARY_EXTENSIONS.has(extension) || probe.isBinary;
 
       let content = '';
-      let binaryBytes: Uint8Array | null = null;
-
-      if (isBinary) {
-        binaryBytes =
-          extension === 'xlsx' || extension === 'xls' ? null : await fetchBinaryDocument(filePath);
-      } else if (!probe.isLargeText) {
+      if (!isBinary && !probe.isLargeText) {
         content = normalizeLineEndingsToLf(await fetchTextDocument(filePath));
       }
 
@@ -411,7 +400,6 @@ export async function openDocumentByPath(filePath: string): Promise<void> {
         filePath,
         content,
         originalContent: content,
-        binaryBytes,
         extension,
         fileSizeBytes: probe.fileSizeBytes,
         isLargeText: probe.isLargeText,
@@ -489,7 +477,6 @@ export async function openDroppedFiles(files: FileList | string[]): Promise<void
       title: entry.name,
       content: normalizedContent,
       originalContent: normalizedContent,
-      binaryBytes,
       extension,
       fileSizeBytes: entry.size,
       isBinaryDocument: isBinary,
@@ -501,6 +488,9 @@ export async function openDroppedFiles(files: FileList | string[]): Promise<void
       encoding: 'UTF-8',
       isHeuristicEncoding: false,
     });
+    if (binaryBytes) {
+      setTabBinaryBytes(created.id, binaryBytes);
+    }
     tabs.push(created);
     activeTabId = created.id;
   }
@@ -621,11 +611,7 @@ async function applyDiskReloadToTab(
   const isBinary = BINARY_EXTENSIONS.has(extension) || probe.isBinary;
 
   let content = '';
-  let binaryBytes: Uint8Array | null = null;
-  if (isBinary) {
-    binaryBytes =
-      extension === 'xlsx' || extension === 'xls' ? null : await fetchBinaryDocument(filePath);
-  } else if (!probe.isLargeText) {
+  if (!isBinary && !probe.isLargeText) {
     content = normalizeLineEndingsToLf(await fetchTextDocument(filePath));
   }
 
@@ -637,9 +623,9 @@ async function applyDiskReloadToTab(
   }
 
   deleteCsvDraft(targetTab.id);
+  deleteTabBinaryBytes(targetTab.id);
   targetTab.content = content;
   targetTab.originalContent = content;
-  targetTab.binaryBytes = binaryBytes;
   targetTab.fileSizeBytes = probe.fileSizeBytes;
   targetTab.isLargeText = probe.isLargeText;
   targetTab.isBinaryDocument = isBinary;

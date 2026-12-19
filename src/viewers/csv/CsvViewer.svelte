@@ -30,6 +30,7 @@
   import { buildInMemoryCsvPage, serializePatchedInMemoryCsv } from './csv-fallback';
 
   const CSV_PAGE_SIZE = 200;
+  const SEARCH_DEBOUNCE_MS = 120;
   const ICON_STROKE = 1.85;
 
   let {
@@ -52,6 +53,22 @@
 
   const runCsvQuery = createLatestOnly();
   let lastSourceKey = '';
+  let searchTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  function clearSearchTimer(): void {
+    if (searchTimerId) {
+      clearTimeout(searchTimerId);
+      searchTimerId = null;
+    }
+  }
+
+  function scheduleCsvSearch(): void {
+    clearSearchTimer();
+    searchTimerId = setTimeout(() => {
+      searchTimerId = null;
+      void refreshCsvPage();
+    }, SEARCH_DEBOUNCE_MS);
+  }
 
   let totalPages = $derived(
     currentPage ? Math.max(1, Math.ceil(currentPage.totalMatchedRows / currentPage.pageSize)) : 1,
@@ -239,6 +256,7 @@
   });
 
   onDestroy(() => {
+    clearSearchTimer();
     onRegisterHandle(null);
   });
 </script>
@@ -269,7 +287,7 @@
               searchQuery = event.currentTarget.value;
               pageIndex = 1;
               updateCsvDraftView(tab.id, { pageIndex, searchQuery });
-              refreshCsvPage();
+              scheduleCsvSearch();
             }}
           />
         </label>
@@ -280,6 +298,7 @@
             class="toolbar-pill"
             disabled={pageIndex <= 1 || isLoading}
             onclick={() => {
+              clearSearchTimer();
               pageIndex = Math.max(1, pageIndex - 1);
               updateCsvDraftView(tab.id, { pageIndex });
               refreshCsvPage();
@@ -292,6 +311,7 @@
             class="toolbar-pill"
             disabled={pageIndex >= totalPages || isLoading}
             onclick={() => {
+              clearSearchTimer();
               pageIndex = Math.min(totalPages, pageIndex + 1);
               updateCsvDraftView(tab.id, { pageIndex });
               refreshCsvPage();

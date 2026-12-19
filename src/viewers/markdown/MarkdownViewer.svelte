@@ -26,6 +26,7 @@
   type MarkdownViewMode = 'source' | 'split' | 'preview';
 
   const PREVIEW_DEBOUNCE_MS = 100;
+  const OUTLINE_DEBOUNCE_MS = 150;
   const TOOLBAR_ICON_SIZE_PX = 14;
   const ICON_STROKE = 1.85;
 
@@ -53,7 +54,9 @@
   let matchCount = $state(0);
   let activeMatchIdx = $state(0);
   let debounceTimerId: ReturnType<typeof setTimeout> | null = null;
+  let outlineTimerId: ReturnType<typeof setTimeout> | null = null;
   let lastTabId = '';
+  let lastOutlineTabId = '';
 
   let effectiveMode = $derived<MarkdownViewMode>(isReadOnly ? 'preview' : viewMode);
   let isFormattingDisabled = $derived(isReadOnly || effectiveMode === 'preview');
@@ -165,11 +168,29 @@
     }
   });
 
+  function scheduleOutlineUpdate(tabId: string, source: string): void {
+    if (outlineTimerId) {
+      clearTimeout(outlineTimerId);
+    }
+    outlineTimerId = setTimeout(() => {
+      outlineTimerId = null;
+      setTabOutlineHeadings(tabId, extractMarkdownHeadings(source));
+    }, OUTLINE_DEBOUNCE_MS);
+  }
+
   $effect(() => {
     const currentText = tab.content;
     const mode = effectiveMode;
-    const extractedHeadings = extractMarkdownHeadings(currentText);
-    setTabOutlineHeadings(tab.id, extractedHeadings);
+    const currentTabId = tab.id;
+
+    untrack(() => {
+      if (lastOutlineTabId !== currentTabId) {
+        lastOutlineTabId = currentTabId;
+        setTabOutlineHeadings(currentTabId, extractMarkdownHeadings(currentText));
+      } else {
+        scheduleOutlineUpdate(currentTabId, currentText);
+      }
+    });
 
     if (mode !== 'preview') {
       untrack(() => ensureEditorLoaded());
@@ -204,6 +225,9 @@
   onDestroy(() => {
     if (debounceTimerId) {
       clearTimeout(debounceTimerId);
+    }
+    if (outlineTimerId) {
+      clearTimeout(outlineTimerId);
     }
     onRegisterHandle(null);
   });

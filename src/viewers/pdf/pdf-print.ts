@@ -2,8 +2,37 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { escapeHtml } from '$lib/services/export';
 
 const PRINT_FRAME_TIMEOUT_MS = 60_000;
-const PRINT_READY_DELAY_MS = 250;
 const PDF_PRINT_RENDER_SCALE = 1.5;
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), 'image/png');
+  });
+}
+
+function revokeObjectUrls(urls: string[]): void {
+  for (const url of urls) {
+    URL.revokeObjectURL(url);
+  }
+  urls.length = 0;
+}
+
+async function waitForImagesDecoded(doc: Document): Promise<void> {
+  const images = Array.from(doc.querySelectorAll('img'));
+  await Promise.all(
+    images.map(async (img) => {
+      if (img.complete) {
+        await img.decode().catch(() => {});
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        img.addEventListener('load', () => resolve(), { once: true });
+        img.addEventListener('error', () => resolve(), { once: true });
+      });
+      await img.decode().catch(() => {});
+    }),
+  );
+}
 
 export async function printPdfDocument(options: {
   pdfDoc: PDFDocumentProxy;
@@ -15,20 +44,32 @@ export async function printPdfDocument(options: {
   const tempCtx = tempCanvas.getContext('2d');
   if (!tempCtx) return;
 
-  const pageImages: string[] = [];
-  for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
-    const page = await pdfDoc.getPage(pageNum);
-    const viewport = page.getViewport({ scale: PDF_PRINT_RENDER_SCALE, rotation: rotationDegrees });
-    tempCanvas.width = viewport.width;
-    tempCanvas.height = viewport.height;
-    await page.render({ canvasContext: tempCtx, viewport }).promise;
-    pageImages.push(tempCanvas.toDataURL('image/png'));
+  const blobUrls: string[] = [];
+  try {
+    for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+      const page = await pdfDoc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: PDF_PRINT_RENDER_SCALE, rotation: rotationDegrees });
+      tempCanvas.width = viewport.width;
+      tempCanvas.height = viewport.height;
+      await page.render({ canvasContext: tempCtx, viewport }).promise;
+      const blob = await canvasToPngBlob(tempCanvas);
+      if (blob) {
+        blobUrls.push(URL.createObjectURL(blob));
+      }
+    }
+  } catch (reason) {
+    revokeObjectUrls(blobUrls);
+    throw reason;
   }
 
-  const pagesHtml = pageImages
+  if (blobUrls.length === 0) {
+    return;
+  }
+
+  const pagesHtml = blobUrls
     .map(
       (imgSrc, idx) =>
-        `<div class="pdf-print-page" style="page-break-after:${idx < pageImages.length - 1 ? 'always' : 'auto'}"><img src="${imgSrc}" /></div>`,
+        `<div class="pdf-print-page" style="page-break-after:${idx < blobUrls.length - 1 ? 'always' : 'auto'}"><img src="${imgSrc}" /></div>`,
     )
     .join('');
 
@@ -47,9 +88,16 @@ export async function printPdfDocument(options: {
   frame.style.border = 'none';
   document.body.appendChild(frame);
 
+  const removeFrame = () => {
+    revokeObjectUrls(blobUrls);
+    if (document.body.contains(frame)) {
+      document.body.removeChild(frame);
+    }
+  };
+
   const frameDoc = frame.contentWindow?.document;
   if (!frameDoc || !frame.contentWindow) {
-    document.body.removeChild(frame);
+    removeFrame();
     return;
   }
 
@@ -57,13 +105,9 @@ export async function printPdfDocument(options: {
   frameDoc.write(html);
   frameDoc.close();
 
-  const removeFrame = () => {
-    if (document.body.contains(frame)) document.body.removeChild(frame);
-  };
-  frame.contentWindow.addEventListener('afterprint', removeFrame);
-  setTimeout(() => {
-    frame.contentWindow?.focus();
-    frame.contentWindow?.print();
-    setTimeout(removeFrame, PRINT_FRAME_TIMEOUT_MS);
-  }, PRINT_READY_DELAY_MS);
+  frame.contentWindow.addEventListener('afterprint', removeFrame, { once: true });
+  await waitForImagesDecoded(frameDoc);
+  frame.contentWindow?.focus();
+  frame.contentWindow?.print();
+  setTimeout(removeFrame, PRINT_FRAME_TIMEOUT_MS);
 }

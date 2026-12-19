@@ -1,5 +1,5 @@
 import { getFileExtension, getFileName } from '$lib/common/file-path';
-import { fetchBinaryDocument, fetchFileProbe, fetchTextDocument } from '$lib/services/ipc';
+import { fetchFileProbe, fetchTextDocument } from '$lib/services/ipc';
 import type { DocumentTab } from '$lib/types/document';
 import type { ViewerId } from '$lib/types/viewer';
 import { getDefaultViewerId, VIEWER_REGISTRY } from '$lib/viewers/registry';
@@ -84,10 +84,6 @@ export async function restoreSessionSnapshot(
           const probe = await fetchFileProbe(saved.filePath);
           const ext = getFileExtension(saved.filePath);
           const isBinary = BINARY_EXTENSIONS.has(ext) || probe.isBinary;
-          const binaryBytes =
-            isBinary && ext !== 'xlsx' && ext !== 'xls'
-              ? await fetchBinaryDocument(saved.filePath)
-              : null;
           const rawContent =
             !isBinary && !probe.isLargeText ? await fetchTextDocument(saved.filePath) : '';
           const normalizedContent = normalizeLineEndingsToLf(rawContent);
@@ -98,7 +94,6 @@ export async function restoreSessionSnapshot(
               filePath: saved.filePath,
               content: normalizedContent,
               originalContent: normalizedContent,
-              binaryBytes,
               extension: ext,
               fileSizeBytes: probe.fileSizeBytes,
               isLargeText: probe.isLargeText,

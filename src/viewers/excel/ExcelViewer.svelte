@@ -15,6 +15,7 @@
   import { buildExcelExportHtml, toExcelPlainText } from './excel-export';
 
   const EXCEL_PAGE_SIZE = 200;
+  const SEARCH_DEBOUNCE_MS = 120;
   const ICON_STROKE = 1.85;
 
   const EMPTY_PATCH_MAP = new Map<string, string>();
@@ -37,6 +38,22 @@
 
   const runWorkbookLoad = createLatestOnly();
   let lastSourceKey = '';
+  let searchTimerId: ReturnType<typeof setTimeout> | null = null;
+
+  function clearSearchTimer(): void {
+    if (searchTimerId) {
+      clearTimeout(searchTimerId);
+      searchTimerId = null;
+    }
+  }
+
+  function scheduleExcelSearch(): void {
+    clearSearchTimer();
+    searchTimerId = setTimeout(() => {
+      searchTimerId = null;
+      void refreshExcelPage();
+    }, SEARCH_DEBOUNCE_MS);
+  }
 
   let totalPages = $derived(
     currentPage ? Math.max(1, Math.ceil(currentPage.totalMatchedRows / currentPage.pageSize)) : 1,
@@ -124,6 +141,7 @@
   });
 
   onDestroy(() => {
+    clearSearchTimer();
     onRegisterHandle(null);
   });
 </script>
@@ -143,7 +161,7 @@
             oninput={(event) => {
               searchQuery = event.currentTarget.value;
               pageIndex = 1;
-              refreshExcelPage();
+              scheduleExcelSearch();
             }}
           />
         </label>
@@ -154,6 +172,7 @@
             class="toolbar-pill"
             disabled={pageIndex <= 1 || isLoading}
             onclick={() => {
+              clearSearchTimer();
               pageIndex = Math.max(1, pageIndex - 1);
               refreshExcelPage();
             }}
@@ -165,6 +184,7 @@
             class="toolbar-pill"
             disabled={pageIndex >= totalPages || isLoading}
             onclick={() => {
+              clearSearchTimer();
               pageIndex = Math.min(totalPages, pageIndex + 1);
               refreshExcelPage();
             }}
@@ -235,6 +255,7 @@
           class="sheet-tab"
           class:active={sheetName === activeSheet}
           onclick={() => {
+            clearSearchTimer();
             activeSheet = sheetName;
             pageIndex = 1;
             refreshExcelPage();

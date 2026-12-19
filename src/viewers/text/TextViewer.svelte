@@ -19,6 +19,7 @@
     onRegisterHandle,
     onContentChange,
     onCursorChange,
+    onNotify,
   }: ViewerProps = $props();
 
   let editorPaneComponent = $state<Component<CodeMirrorPaneProps> | null>(null);
@@ -28,6 +29,7 @@
 
   let windowedLines = $state<string[]>([]);
   let hasMoreWindowLines = $state(false);
+  let isLoadingMore = $state(false);
   let loadedFilePath = '';
 
   let isFindVisible = $state(false);
@@ -74,14 +76,26 @@
   }
 
   async function loadNextWindow(): Promise<void> {
-    if (!tab.filePath || !hasMoreWindowLines) return;
-    const nextSlice = await fetchTextWindow(
-      tab.filePath,
-      windowedLines.length,
-      LARGE_TEXT_WINDOW_LINES,
-    );
-    windowedLines = [...windowedLines, ...nextSlice.lines];
-    hasMoreWindowLines = nextSlice.hasMore;
+    if (!tab.filePath || !hasMoreWindowLines || isLoadingMore) return;
+    const expectedPath = tab.filePath;
+    const expectedReloadVersion = tab.reloadVersion;
+    isLoadingMore = true;
+    try {
+      const nextSlice = await fetchTextWindow(
+        expectedPath,
+        windowedLines.length,
+        LARGE_TEXT_WINDOW_LINES,
+      );
+      if (tab.filePath !== expectedPath || tab.reloadVersion !== expectedReloadVersion) {
+        return;
+      }
+      windowedLines = [...windowedLines, ...nextSlice.lines];
+      hasMoreWindowLines = nextSlice.hasMore;
+    } catch (reason) {
+      onNotify(String(reason), 'error');
+    } finally {
+      isLoadingMore = false;
+    }
   }
 
   async function ensureEditorLoaded(): Promise<void> {
@@ -172,6 +186,7 @@
       {isWordWrapEnabled}
       activeMatchLineIndex={activeMatchLine}
       hasMoreLines={tab.isLargeText && hasMoreWindowLines}
+      {isLoadingMore}
       onLoadMore={loadNextWindow}
     />
   {/if}

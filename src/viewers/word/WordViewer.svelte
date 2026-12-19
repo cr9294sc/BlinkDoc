@@ -9,6 +9,8 @@
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
   import { handoffToDefaultAppAndClose } from '$lib/services/handoff';
+  import { fetchBinaryDocument } from '$lib/services/ipc';
+  import { deleteTabBinaryBytes, getTabBinaryBytes } from '$lib/state/binary-store';
   import { setTabOutlineHeadings } from '$lib/state/tabs.svelte';
   import type { OutlineHeading } from '$lib/types/document';
   import type { ViewerProps } from '$lib/types/viewer';
@@ -161,7 +163,7 @@
   }
 
   async function renderDocxPreview(): Promise<void> {
-    if (isLegacyBinaryFormat || !tab.binaryBytes || tab.binaryBytes.length === 0) {
+    if (isLegacyBinaryFormat) {
       isLoading = false;
       setTabOutlineHeadings(tab.id, []);
       return;
@@ -172,26 +174,38 @@
     renderedElementsByIndex.clear();
 
     try {
-      const bytes = tab.binaryBytes as Uint8Array;
-      const buffer = bytes.buffer.slice(
-        bytes.byteOffset,
-        bytes.byteOffset + bytes.byteLength,
-      ) as ArrayBuffer;
-
       const parsed = await runRender(async () => {
+        let bytes = getTabBinaryBytes(tab.id);
+        if (!bytes && tab.filePath) {
+          bytes = await fetchBinaryDocument(tab.filePath);
+        }
+        if (!bytes || bytes.length === 0) {
+          return null;
+        }
+        const buffer = bytes.buffer.slice(
+          bytes.byteOffset,
+          bytes.byteOffset + bytes.byteLength,
+        ) as ArrayBuffer;
+
         const [{ renderAsync }, outlineMeta] = await Promise.all([
           import('docx-preview'),
           parseDocxOutlineHeadings(buffer),
         ]);
-        return { renderAsync, outlineMeta };
+        return { buffer, renderAsync, outlineMeta };
       });
+
+      if (!parsed) {
+        isLoading = false;
+        setTabOutlineHeadings(tab.id, []);
+        return;
+      }
 
       isLoading = false;
       await tick();
       if (!stageHostEl) return;
 
       stageHostEl.innerHTML = '';
-      await parsed.renderAsync(buffer, stageHostEl, undefined, {
+      await parsed.renderAsync(parsed.buffer, stageHostEl, undefined, {
         className: 'blinkdoc-docx',
         inWrapper: true,
         ignoreWidth: false,
@@ -248,7 +262,7 @@
   }
 
   $effect(() => {
-    const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.binaryBytes?.byteLength ?? 0}`;
+    const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.filePath ?? ''}`;
     if (sourceKey !== lastSourceKey) {
       lastSourceKey = sourceKey;
       untrack(() => renderDocxPreview());
@@ -269,6 +283,9 @@
 
   onDestroy(() => {
     onRegisterHandle(null);
+    if (tab.filePath) {
+      deleteTabBinaryBytes(tab.id);
+    }
   });
 </script>
 

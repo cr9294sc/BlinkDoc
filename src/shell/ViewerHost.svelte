@@ -17,7 +17,6 @@
     isInvisiblesVisible: boolean;
     onRegisterTabHandle: (tabId: string, handle: ViewerHandle | null) => void;
     onTabContentChange: (tabId: string, newContent: string) => void;
-    onTabBinaryBytesChange: (tabId: string, nextBytes: Uint8Array) => void;
     onTabDirtyChange: (tabId: string, isDirty: boolean) => void;
     onTabFilePathChange: (tabId: string, newPath: string) => void;
     onTabCursorChange: (tabId: string, position: CursorPosition) => void;
@@ -114,7 +113,6 @@
             isInvisiblesVisible={props.isInvisiblesVisible}
             onRegisterHandle={(handle) => props.onRegisterTabHandle(mountedTab.id, handle)}
             onContentChange={(nextContent) => props.onTabContentChange(mountedTab.id, nextContent)}
-            onBinaryBytesChange={(nextBytes) => props.onTabBinaryBytesChange(mountedTab.id, nextBytes)}
             onDirtyChange={(isDirty) => props.onTabDirtyChange(mountedTab.id, isDirty)}
             onFilePathChange={(newPath) => props.onTabFilePathChange(mountedTab.id, newPath)}
             onCursorChange={(pos) => props.onTabCursorChange(mountedTab.id, pos)}

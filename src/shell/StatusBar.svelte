@@ -13,6 +13,8 @@
   const SIZE_UNITS = ['B', 'KB', 'MB', 'GB'] as const;
   const STATUS_ICON_SIZE_PX = 12;
   const ACTION_ICON_SIZE_PX = 13;
+  const INSTANT_WORD_COUNT_MAX_CHARS = 20_000;
+  const WORD_COUNT_DEBOUNCE_MS = 150;
 
   interface Props {
     activeTab: DocumentTab | undefined;
@@ -64,9 +66,45 @@
     }
   });
 
-  let wordCount = $derived.by(() => {
-    const trimmed = activeTab?.content.trim() ?? '';
-    return trimmed ? trimmed.split(/\s+/).length : 0;
+  let wordCount = $state(0);
+
+  function countWords(text: string): number {
+    let count = 0;
+    let inWord = false;
+    for (let idx = 0; idx < text.length; idx++) {
+      const code = text.charCodeAt(idx);
+      const isSpace =
+        code === 32 ||
+        code === 9 ||
+        code === 10 ||
+        code === 13 ||
+        code === 11 ||
+        code === 12 ||
+        code === 160;
+      if (isSpace) {
+        inWord = false;
+      } else if (!inWord) {
+        inWord = true;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  $effect(() => {
+    const content = activeTab?.isBinaryDocument || activeTab?.isLargeText
+      ? ''
+      : (activeTab?.content ?? '');
+    if (content.length <= INSTANT_WORD_COUNT_MAX_CHARS) {
+      wordCount = countWords(content);
+      return;
+    }
+    const timerId = setTimeout(() => {
+      wordCount = countWords(content);
+    }, WORD_COUNT_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timerId);
+    };
   });
 
   function formatByteSize(bytes: number): string {

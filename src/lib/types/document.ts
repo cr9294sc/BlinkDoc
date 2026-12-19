@@ -103,7 +103,6 @@ export interface DocumentTab {
   filePath: string | null;
   content: string;
   originalContent: string;
-  binaryBytes: Uint8Array | null;
   extension: string;
   fileSizeBytes: number;
   isLargeText: boolean;

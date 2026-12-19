@@ -10,6 +10,7 @@
     isWordWrapEnabled?: boolean;
     activeMatchLineIndex?: number;
     hasMoreLines?: boolean;
+    isLoadingMore?: boolean;
     onLoadMore?: () => void;
   }
 
@@ -19,6 +20,7 @@
     isWordWrapEnabled = false,
     activeMatchLineIndex = -1,
     hasMoreLines = false,
+    isLoadingMore = false,
     onLoadMore = () => {},
   }: Props = $props();
 
@@ -88,7 +90,9 @@
 
   {#if hasMoreLines}
     <div class="load-more-bar">
-      <button class="load-more-btn" onclick={onLoadMore}>{t('load_more_lines')}</button>
+      <button class="load-more-btn" disabled={isLoadingMore} onclick={onLoadMore}>
+        {isLoadingMore ? t('loading_doc') : t('load_more_lines')}
+      </button>
     </div>
   {/if}
 </div>

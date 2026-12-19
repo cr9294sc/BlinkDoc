@@ -49,7 +49,6 @@
     togglePinTab,
     toggleTabLineEnding,
     toggleTabUserLock,
-    updateTabBinaryBytesById,
     updateTabCursorPosById,
     updateTabDirtyStateById,
     updateTabFilePathById,
@@ -102,6 +101,7 @@
 
   let workbenchBodyEl = $state<HTMLDivElement | null>(null);
   let pendingSidebarWidthPx = getWorkspaceSidebarWidthPx();
+  let activeSplitterCleanup: (() => void) | null = null;
 
   let activeTab = $derived(getActiveTab());
   let windowTitle = $derived(
@@ -214,6 +214,7 @@
   function handleSplitterPointerDown(event: PointerEvent): void {
     if (event.button !== 0 || !workbenchBodyEl) return;
     event.preventDefault();
+    activeSplitterCleanup?.();
     isResizingSidebar = true;
     pendingSidebarWidthPx = getWorkspaceSidebarWidthPx();
 
@@ -229,15 +230,25 @@
       workbenchBodyEl.style.setProperty('--sidebar-width', `${pendingSidebarWidthPx}px`);
     };
 
-    const handlePointerUp = (): void => {
+    const finishResize = (): void => {
       window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointerup', finishResize);
+      window.removeEventListener('pointercancel', finishResize);
+      activeSplitterCleanup = null;
       isResizingSidebar = false;
       setWorkspaceSidebarWidth(pendingSidebarWidthPx);
     };
 
+    activeSplitterCleanup = () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', finishResize);
+      window.removeEventListener('pointercancel', finishResize);
+      isResizingSidebar = false;
+    };
+
     window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointerup', finishResize);
+    window.addEventListener('pointercancel', finishResize);
   }
 
   async function handlePrintDocument(): Promise<void> {
@@ -280,6 +291,7 @@
   });
 
   onMount(() => {
+    let isDisposed = false;
     let cleanup = () => {};
     registerDocumentOpenedListener(ensureWorkspaceForFile);
 
@@ -293,27 +305,38 @@
             onOpenWorkspace: openWorkspaceFolder,
           });
         }
+        if (isDisposed) return;
         if (shouldManageSession) {
           await restoreSessionTabs();
+          if (isDisposed) return;
           const restoredActive = getActiveTab();
           if (restoredActive?.filePath && !getWorkspaceRootPath()) {
             await ensureWorkspaceForFile(restoredActive.filePath);
           }
         }
-        cleanup = await mountWindowLifecycle({
+        if (isDisposed) return;
+        const lifecycleCleanup = await mountWindowLifecycle({
           onOpenFilePath: openDocumentByPath,
           onOpenDroppedPaths: handleDroppedPaths,
           onDragHoverChange: (isHovering) => (isDraggingFiles = isHovering),
           shouldConfirmClose: hasAnyUnsavedTab,
         });
+        if (isDisposed) {
+          lifecycleCleanup();
+        } else {
+          cleanup = lifecycleCleanup;
+        }
       } finally {
-        if (shouldManageSession) {
+        if (shouldManageSession && !isDisposed) {
           markSessionHydrated();
         }
       }
     })();
 
     return () => {
+      isDisposed = true;
+      activeSplitterCleanup?.();
+      activeSplitterCleanup = null;
       registerDocumentOpenedListener(null);
       cleanup();
     };
@@ -407,7 +430,6 @@
       isInvisiblesVisible={getInvisiblesVisible()}
       onRegisterTabHandle={registerTabViewerHandle}
       onTabContentChange={updateTabTextContentById}
-      onTabBinaryBytesChange={updateTabBinaryBytesById}
       onTabDirtyChange={updateTabDirtyStateById}
       onTabFilePathChange={updateTabFilePathById}
       onTabCursorChange={updateTabCursorPosById}

@@ -13,6 +13,8 @@
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
   import { handoffToDefaultAppAndClose } from '$lib/services/handoff';
+  import { fetchBinaryDocument } from '$lib/services/ipc';
+  import { deleteTabBinaryBytes, getTabBinaryBytes } from '$lib/state/binary-store';
   import type { ViewerProps } from '$lib/types/viewer';
   import ContextToolbar from '../shared/ContextToolbar.svelte';
   import FindBar from '../shared/FindBar.svelte';
@@ -49,21 +51,27 @@
   const runPdfLoad = createLatestOnly();
 
   async function initializePdf(): Promise<void> {
-    if (!tab.binaryBytes || tab.binaryBytes.length === 0) {
-      isLoading = false;
-      return;
-    }
-
     isLoading = true;
     errorMessage = null;
     try {
       const loadedDoc = await runPdfLoad(async () => {
+        let bytes = getTabBinaryBytes(tab.id);
+        if (!bytes && tab.filePath) {
+          bytes = await fetchBinaryDocument(tab.filePath);
+        }
+        if (!bytes || bytes.length === 0) {
+          return null;
+        }
         const pdfjsLib = await import('pdfjs-dist');
         const workerUrl = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
         pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
-        const copyBytes = new Uint8Array(tab.binaryBytes as Uint8Array);
+        const copyBytes = new Uint8Array(bytes);
         return pdfjsLib.getDocument({ data: copyBytes, cMapPacked: true }).promise;
       });
+
+      if (!loadedDoc) {
+        return;
+      }
 
       pdfDocument?.destroy?.();
       pdfDocument = loadedDoc;
@@ -200,7 +208,7 @@
   }
 
   $effect(() => {
-    const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.binaryBytes?.byteLength ?? 0}`;
+    const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.filePath ?? ''}`;
     if (sourceKey !== lastSourceKey) {
       lastSourceKey = sourceKey;
       untrack(() => initializePdf());
@@ -226,6 +234,9 @@
     onRegisterHandle(null);
     activeRenderTask?.cancel?.();
     pdfDocument?.destroy?.();
+    if (tab.filePath) {
+      deleteTabBinaryBytes(tab.id);
+    }
   });
 </script>
 

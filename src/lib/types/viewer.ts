@@ -23,7 +23,6 @@ export interface ViewerProps {
   isInvisiblesVisible: boolean;
   onRegisterHandle: (handle: ViewerHandle | null) => void;
   onContentChange: (newContent: string) => void;
-  onBinaryBytesChange: (nextBytes: Uint8Array) => void;
   onDirtyChange: (isDirty: boolean) => void;
   onFilePathChange: (newPath: string) => void;
   onCursorChange: (position: CursorPosition) => void;

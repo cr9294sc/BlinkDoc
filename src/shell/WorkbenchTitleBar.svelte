@@ -146,6 +146,7 @@
 
   let tabStripResizeObserver: ResizeObserver | null = null;
   let unlistenWindowResize: (() => void) | null = null;
+  let isDisposed = false;
 
   function isNativeTauriHost(): boolean {
     return (
@@ -334,16 +335,23 @@
     if (isNativeTauriHost()) {
       void (async () => {
         await syncMaximizedState();
-        unlistenWindowResize = await getCurrentWindow()
+        if (isDisposed) return;
+        const unlisten = await getCurrentWindow()
           .onResized(() => {
             void syncMaximizedState();
           })
           .catch(() => null);
+        if (isDisposed) {
+          unlisten?.();
+        } else {
+          unlistenWindowResize = unlisten;
+        }
       })();
     }
   });
 
   onDestroy(() => {
+    isDisposed = true;
     tabStripResizeObserver?.disconnect();
     tabStripResizeObserver = null;
     unlistenWindowResize?.();
