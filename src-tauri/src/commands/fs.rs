@@ -1,9 +1,8 @@
 use crate::error::{AppError, ErrorCode};
-use crate::io::atomic_write::{write_bytes_atomically, write_text_atomically};
+use crate::io::atomic_write::{write_bytes_atomically, write_encoded_text_atomically};
 use crate::io::probe::{get_file_modified_ms, probe_file_path, FileProbe};
 use crate::io::text_window::{read_text_document, read_text_window, TextWindow};
 use crate::io::{validate_existing_file, MAX_BINARY_FILE_BYTES};
-use crate::parsers::docx_patcher::{patch_docx_paragraphs as apply_docx_patch, DocxParagraphEdit};
 
 #[tauri::command]
 pub async fn probe_file(path: String) -> Result<FileProbe, AppError> {
@@ -13,15 +12,6 @@ pub async fn probe_file(path: String) -> Result<FileProbe, AppError> {
 #[tauri::command]
 pub async fn get_file_mtime(path: String) -> Result<u64, AppError> {
     run_blocking(move || get_file_modified_ms(&path)).await
-}
-
-#[tauri::command]
-pub async fn patch_docx_paragraphs(
-    source_path: String,
-    target_path: Option<String>,
-    edits: Vec<DocxParagraphEdit>,
-) -> Result<(), AppError> {
-    run_blocking(move || apply_docx_patch(&source_path, target_path.as_deref(), edits)).await
 }
 
 #[tauri::command]
@@ -64,8 +54,21 @@ pub async fn read_binary_file(path: String) -> Result<tauri::ipc::Response, AppE
 }
 
 #[tauri::command]
-pub async fn save_text_file(path: String, content: String) -> Result<(), AppError> {
-    run_blocking(move || write_text_atomically(&path, &content)).await
+pub async fn save_text_file(
+    path: String,
+    content: String,
+    encoding: Option<String>,
+    line_ending: Option<String>,
+) -> Result<(), AppError> {
+    run_blocking(move || {
+        write_encoded_text_atomically(
+            &path,
+            &content,
+            encoding.as_deref().unwrap_or("UTF-8"),
+            line_ending.as_deref(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]

@@ -6,16 +6,22 @@ mod window;
 
 use parsers::TabularCacheState;
 use tauri::Emitter;
-use window::lifecycle::focus_main_window;
+use window::lifecycle::focus_target_window;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .manage(TabularCacheState::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            focus_main_window(app);
+            let target_label = focus_target_window(app);
             if let Some(file_path) = args.get(1) {
-                let _ = app.emit("open-file-from-cli", file_path.clone());
+                if !file_path.starts_with("--") {
+                    if let Some(label) = target_label {
+                        let _ = app.emit_to(&label, "open-file-from-cli", file_path.clone());
+                    } else {
+                        let _ = app.emit("open-file-from-cli", file_path.clone());
+                    }
+                }
             }
         }))
         .plugin(tauri_plugin_dialog::init())
@@ -27,12 +33,10 @@ pub fn run() {
             commands::fs::read_binary_file,
             commands::fs::save_text_file,
             commands::fs::save_binary_file,
-            commands::fs::patch_docx_paragraphs,
             commands::tabular::query_csv_page,
             commands::tabular::apply_csv_patches,
             commands::tabular::list_excel_sheets,
             commands::tabular::query_excel_page,
-            commands::tabular::patch_xlsx_cells,
             commands::window::startup_args,
             commands::window::open_document_window,
             commands::shell::reveal_in_explorer,

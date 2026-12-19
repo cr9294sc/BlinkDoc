@@ -1,4 +1,5 @@
 use crate::error::{AppError, ErrorCode};
+use crate::io::encoding::decode_text_bytes;
 use crate::io::probe::has_binary_bytes;
 use crate::io::{validate_existing_file, MAX_FULL_TEXT_BYTES};
 use serde::Serialize;
@@ -38,10 +39,7 @@ pub fn read_text_document(raw_path: &str) -> Result<String, AppError> {
         ));
     }
 
-    Ok(match String::from_utf8(bytes) {
-        Ok(text) => text,
-        Err(utf8_err) => String::from_utf8_lossy(utf8_err.as_bytes()).into_owned(),
-    })
+    Ok(decode_text_bytes(&bytes).text)
 }
 
 pub fn read_text_window(

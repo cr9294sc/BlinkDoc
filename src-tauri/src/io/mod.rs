@@ -1,4 +1,5 @@
 pub mod atomic_write;
+pub mod encoding;
 pub mod probe;
 pub mod text_window;
 

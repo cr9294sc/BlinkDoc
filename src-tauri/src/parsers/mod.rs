@@ -1,5 +1,4 @@
 pub mod csv_engine;
-pub mod docx_patcher;
 pub mod excel_engine;
 
 use crate::error::{AppError, ErrorCode};

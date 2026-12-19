@@ -1,10 +1,11 @@
-use crate::error::{AppError, ErrorCode};
+use crate::error::AppError;
+use crate::io::encoding::decode_text_bytes;
 use crate::io::{validate_existing_file, BINARY_PROBE_BYTES, MAX_FULL_TEXT_BYTES};
 use serde::Serialize;
 use std::fs::{File, Metadata};
 #[cfg(unix)]
 use std::fs::OpenOptions;
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
@@ -18,6 +19,8 @@ pub struct FileProbe {
     pub is_read_only: bool,
     pub modified_ms: u64,
     pub line_ending: &'static str,
+    pub encoding: String,
+    pub is_heuristic_encoding: bool,
     pub estimated_lines: usize,
 }
 
@@ -64,13 +67,32 @@ fn probe_existing_file(valid_path: &Path, raw_path: &str) -> Result<FileProbe, A
     let is_binary = has_binary_bytes(sample_slice);
     let is_large_text = !is_binary && file_size_bytes > MAX_FULL_TEXT_BYTES;
     let is_read_only = is_file_read_only(valid_path, &metadata);
-    let line_ending = detect_line_ending(sample_slice);
-    let estimated_lines = if is_binary {
-        0
+
+    let (line_ending, encoding, is_heuristic_encoding, estimated_lines) = if is_binary {
+        ("CRLF", String::new(), false, 0)
     } else if is_large_text {
-        estimate_line_count(file_size_bytes, sample_slice)
+        let decoded = decode_text_bytes(sample_slice);
+        (
+            decoded.line_ending,
+            decoded.encoding,
+            decoded.is_heuristic,
+            estimate_line_count(file_size_bytes, sample_slice),
+        )
     } else {
-        count_exact_lines(valid_path)?
+        // Read <=5 MB text once so ASCII headers with legacy-encoded bodies past byte 8192 are detected.
+        let mut full_bytes = sample;
+        full_bytes.truncate(bytes_read);
+        if (bytes_read as u64) < file_size_bytes {
+            file.read_to_end(&mut full_bytes).map_err(AppError::from_io)?;
+        }
+        let decoded = decode_text_bytes(&full_bytes);
+        let exact_lines = decoded.text.lines().count().max(1);
+        (
+            decoded.line_ending,
+            decoded.encoding,
+            decoded.is_heuristic,
+            exact_lines,
+        )
     };
 
     Ok(FileProbe {
@@ -81,6 +103,8 @@ fn probe_existing_file(valid_path: &Path, raw_path: &str) -> Result<FileProbe, A
         is_read_only,
         modified_ms,
         line_ending,
+        encoding,
+        is_heuristic_encoding,
         estimated_lines,
     })
 }
@@ -101,16 +125,6 @@ fn is_file_read_only(path: &Path, metadata: &Metadata) -> bool {
     }
 }
 
-fn detect_line_ending(sample: &[u8]) -> &'static str {
-    if sample.windows(2).any(|pair| pair == b"\r\n") {
-        "CRLF"
-    } else if sample.contains(&b'\n') {
-        "LF"
-    } else {
-        "CRLF"
-    }
-}
-
 fn estimate_line_count(file_size_bytes: u64, sample: &[u8]) -> usize {
     if sample.is_empty() {
         return 0;
@@ -118,17 +132,6 @@ fn estimate_line_count(file_size_bytes: u64, sample: &[u8]) -> usize {
     let newlines_in_sample = sample.iter().filter(|&&byte| byte == b'\n').count().max(1);
     let avg_bytes_per_line = (sample.len() as f64) / (newlines_in_sample as f64);
     ((file_size_bytes as f64) / avg_bytes_per_line).ceil() as usize
-}
-
-fn count_exact_lines(path: &Path) -> Result<usize, AppError> {
-    let file = File::open(path).map_err(AppError::from_io)?;
-    let reader = BufReader::new(file);
-    let mut line_count = 0usize;
-    for line_result in reader.lines() {
-        line_result.map_err(|err| AppError::new(ErrorCode::IoError, err.to_string()))?;
-        line_count += 1;
-    }
-    Ok(line_count.max(1))
 }
 
 #[cfg(test)]
@@ -148,6 +151,8 @@ mod tests {
         assert!(!text_probe.is_large_text);
         assert!(!text_probe.is_read_only);
         assert_eq!(text_probe.line_ending, "CRLF");
+        assert_eq!(text_probe.encoding, "UTF-8");
+        assert!(!text_probe.is_heuristic_encoding);
         assert_eq!(text_probe.estimated_lines, 3);
 
         let readonly_path = dir.path().join("readonly.txt");

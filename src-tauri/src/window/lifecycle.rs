@@ -1,6 +1,8 @@
 use crate::error::{AppError, ErrorCode};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::atomic::{AtomicU64, Ordering};
 use tauri::Manager;
+
+static NEXT_WINDOW_SEQ: AtomicU64 = AtomicU64::new(1);
 
 pub fn open_document_window(
     app: &tauri::AppHandle,
@@ -8,11 +10,8 @@ pub fn open_document_window(
     pos_x: Option<f64>,
     pos_y: Option<f64>,
 ) -> Result<(), AppError> {
-    let timestamp_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_millis();
-    let window_label = format!("window-{timestamp_ms}");
+    let seq = NEXT_WINDOW_SEQ.fetch_add(1, Ordering::Relaxed);
+    let window_label = format!("window-{seq}");
 
     let entry_url = match initial_path {
         Some(ref path) if !path.trim().is_empty() => {
@@ -50,16 +49,21 @@ pub fn open_document_window(
     Ok(())
 }
 
-pub fn focus_main_window(app: &tauri::AppHandle) {
-    if let Some(main_win) = app.get_webview_window("main") {
-        let _ = main_win.unminimize();
-        let _ = main_win.show();
-        let _ = main_win.set_focus();
-        #[cfg(target_os = "windows")]
-        if let Ok(hwnd) = main_win.hwnd() {
-            crate::window::win32::bring_hwnd_to_front(hwnd.0 as isize);
-        }
+pub fn focus_target_window(app: &tauri::AppHandle) -> Option<String> {
+    let target_win = app.get_webview_window("main").or_else(|| {
+        let mut windows: Vec<_> = app.webview_windows().into_iter().collect();
+        windows.sort_by(|(left_label, _), (right_label, _)| left_label.cmp(right_label));
+        windows.into_iter().next().map(|(_, window)| window)
+    })?;
+
+    let _ = target_win.unminimize();
+    let _ = target_win.show();
+    let _ = target_win.set_focus();
+    #[cfg(target_os = "windows")]
+    if let Ok(hwnd) = target_win.hwnd() {
+        crate::window::win32::bring_hwnd_to_front(hwnd.0 as isize);
     }
+    Some(target_win.label().to_string())
 }
 
 fn encode_query_component(raw: &str) -> String {

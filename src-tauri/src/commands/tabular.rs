@@ -1,7 +1,7 @@
 use crate::error::{AppError, ErrorCode};
 use crate::parsers::{
-    csv_engine, excel_engine, excel_engine::XlsxCellEdit, CellPatch, ExcelSheetSummary,
-    TabularCacheState, TabularPage, DEFAULT_PAGE_SIZE_ROWS,
+    csv_engine, excel_engine, CellPatch, ExcelSheetSummary, TabularCacheState, TabularPage,
+    DEFAULT_PAGE_SIZE_ROWS,
 };
 use tauri::Manager;
 
@@ -81,20 +81,6 @@ pub async fn query_excel_page(
             target_page,
             rows_per_page,
         )
-    })
-    .await
-}
-
-#[tauri::command]
-pub async fn patch_xlsx_cells(
-    app: tauri::AppHandle,
-    source_path: String,
-    target_path: Option<String>,
-    edits: Vec<XlsxCellEdit>,
-) -> Result<(), AppError> {
-    run_blocking(move || {
-        let cache_state = app.state::<TabularCacheState>();
-        excel_engine::patch_xlsx_cells(&cache_state, &source_path, target_path.as_deref(), edits)
     })
     .await
 }
