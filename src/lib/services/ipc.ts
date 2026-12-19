@@ -1,16 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, open, save } from '@tauri-apps/plugin-dialog';
 import type {
   CellPatch,
   DirectoryEntry,
-  DocxParagraphEdit,
   ExcelSheetSummary,
   FileProbe,
+  LineEndingStyle,
   TabularPage,
   TextWindow,
   WorkspaceFileEntry,
-  XlsxCellEdit,
 } from '$lib/types/document';
 
 export type IpcErrorCode =
@@ -100,8 +100,17 @@ export async function fetchBinaryDocument(filePath: string): Promise<Uint8Array>
   }
 }
 
-export async function saveTextDocument(filePath: string, content: string): Promise<void> {
-  await invokeChecked<void>('save_text_file', { path: filePath, content });
+export async function saveTextDocument(
+  filePath: string,
+  content: string,
+  options?: { encoding?: string; lineEnding?: LineEndingStyle },
+): Promise<void> {
+  await invokeChecked<void>('save_text_file', {
+    path: filePath,
+    content,
+    encoding: options?.encoding ?? 'UTF-8',
+    lineEnding: options?.lineEnding ?? null,
+  });
 }
 
 export async function saveBinaryDocument(filePath: string, bytes: Uint8Array): Promise<void> {
@@ -159,30 +168,6 @@ export async function queryExcelPage(options: {
     searchQuery: options.searchQuery ?? '',
     pageIndex: options.pageIndex ?? 1,
     pageSize: options.pageSize ?? 200,
-  });
-}
-
-export async function patchXlsxCells(options: {
-  sourcePath: string;
-  targetPath?: string | null;
-  edits: XlsxCellEdit[];
-}): Promise<void> {
-  await invokeChecked<void>('patch_xlsx_cells', {
-    sourcePath: options.sourcePath,
-    targetPath: options.targetPath ?? null,
-    edits: options.edits,
-  });
-}
-
-export async function patchDocxParagraphs(options: {
-  sourcePath: string;
-  targetPath?: string | null;
-  edits: DocxParagraphEdit[];
-}): Promise<void> {
-  await invokeChecked<void>('patch_docx_paragraphs', {
-    sourcePath: options.sourcePath,
-    targetPath: options.targetPath ?? null,
-    edits: options.edits,
   });
 }
 
@@ -297,9 +282,23 @@ export async function confirmActionDialog(message: string, title: string): Promi
 export async function listenOpenFileEvent(
   onFilePath: (filePath: string) => void,
 ): Promise<UnlistenFn> {
-  return listen<string>('open-file-from-cli', (event) => {
+  const handleEvent = (event: { payload: string }) => {
     if (event.payload) {
       onFilePath(event.payload);
     }
-  });
+  };
+
+  if (
+    typeof window !== 'undefined' &&
+    '__TAURI_INTERNALS__' in window &&
+    !('__BLINKDOC_TEST__' in window)
+  ) {
+    try {
+      return await getCurrentWindow().listen<string>('open-file-from-cli', handleEvent);
+    } catch {
+      // Fall back to global listener if window handle is unavailable.
+    }
+  }
+
+  return listen<string>('open-file-from-cli', handleEvent);
 }

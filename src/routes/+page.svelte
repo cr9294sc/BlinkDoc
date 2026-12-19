@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { getCurrentWindow } from '@tauri-apps/api/window';
   import { getLocale, t } from '$lib/i18n/index.svelte';
   import { copyPlainText, escapeHtml, printHtmlDocument } from '$lib/services/export';
   import { handoffToDefaultAppAndClose } from '$lib/services/handoff';
@@ -19,6 +20,7 @@
     updateLocalePreference,
   } from '$lib/state/preferences.svelte';
   import {
+    canPersistSession,
     checkActiveTabExternalModification,
     closeAllTabs,
     closeOtherTabs,
@@ -32,6 +34,7 @@
     getActiveViewerHandle,
     getTabs,
     hasAnyUnsavedTab,
+    markSessionHydrated,
     openDocumentByPath,
     openDocumentViaDialog,
     openDroppedFiles,
@@ -78,7 +81,6 @@
   import CommandPalette, { type PaletteCommand } from '../shell/CommandPalette.svelte';
   import DropOverlay from '../shell/DropOverlay.svelte';
   import AboutModal from '../shell/modals/AboutModal.svelte';
-  import ExportModal from '../shell/modals/ExportModal.svelte';
   import ToastStack from '../shell/modals/ToastStack.svelte';
   import Sidebar from '../shell/Sidebar.svelte';
   import StatusBar from '../shell/StatusBar.svelte';
@@ -89,7 +91,8 @@
 
   assertViewerRegistryValid();
 
-  let isExportModalOpen = $state(false);
+  const SESSION_PERSIST_DEBOUNCE_MS = 300;
+
   let isAboutModalOpen = $state(false);
   let isDraggingFiles = $state(false);
   let isResizingSidebar = $state(false);
@@ -153,13 +156,10 @@
       },
     },
     {
-      id: 'export-doc',
-      label: t('cmd_export_doc'),
-      shortcut: 'Ctrl+E',
+      id: 'print-doc',
+      label: t('cmd_print_doc'),
       isAvailable: () => Boolean(activeTab),
-      execute: () => {
-        isExportModalOpen = true;
-      },
+      execute: () => handlePrintDocument(),
     },
     {
       id: 'handoff-default-app',
@@ -181,14 +181,13 @@
 
   const handleGlobalKeydown = createShortcutHandler({
     onOpenFile: openDocumentViaDialog,
-    onSaveFile: () => saveActiveTab({ saveAsCopy: false }),
-    onSaveAsCopy: () => saveActiveTab({ saveAsCopy: true }),
+    onSaveFile: () => saveActiveTab({ saveAs: false }),
+    onSaveAs: () => saveActiveTab({ saveAs: true }),
     onNewTab: createEmptyTab,
     onNewWindow: () => openDocumentWindow(),
     onCloseActiveTab: () => activeTab && closeTab(activeTab.id),
     onFind: () => getActiveViewerHandle()?.triggerSearch?.(),
     onGotoLine: () => getActiveViewerHandle()?.triggerGotoLine?.(),
-    onOpenExport: () => (isExportModalOpen = true),
     onOpenFilePalette: () => openPalette('files'),
     onOpenCommandPalette: () => openPalette('commands'),
     onToggleSidebar: toggleWorkspaceSidebar,
@@ -241,7 +240,7 @@
     window.addEventListener('pointerup', handlePointerUp);
   }
 
-  async function handleExportPdf(): Promise<void> {
+  async function handlePrintDocument(): Promise<void> {
     if (!activeTab) return;
     const handle = getActiveViewerHandle();
     if (handle?.print) {
@@ -250,18 +249,34 @@
     }
     const bodyHtml =
       handle?.getExportHtml?.() || `<pre><code>${escapeHtml(activeTab.content)}</code></pre>`;
-    printHtmlDocument({ title: activeTab.title, bodyHtml });
+    await printHtmlDocument({ title: activeTab.title, bodyHtml });
   }
 
-  async function handleCopyText(): Promise<void> {
-    if (!activeTab) return;
-    const text = (await getActiveViewerHandle()?.getPlainText?.()) ?? activeTab.content;
-    await copyPlainText(text);
-    showToast(t('copied_text'), 'success');
+  function isMainSessionWindow(): boolean {
+    if (typeof window === 'undefined') return false;
+    const hasOpenParam = new URLSearchParams(window.location.search).has('open');
+    if (hasOpenParam) return false;
+    if ('__TAURI_INTERNALS__' in window && !('__BLINKDOC_TEST__' in window)) {
+      try {
+        return getCurrentWindow().label === 'main';
+      } catch {
+        return false;
+      }
+    }
+    return true;
   }
 
   $effect(() => {
-    persistSessionTabs();
+    void getTabs().map((tab) => [tab.id, tab.filePath, tab.content, tab.isDirty, tab.isPinned, tab.viewerId]);
+    void getActiveTabId();
+    if (!canPersistSession()) return;
+
+    const timerId = setTimeout(() => {
+      persistSessionTabs();
+    }, SESSION_PERSIST_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timerId);
+    };
   });
 
   onMount(() => {
@@ -269,24 +284,33 @@
     registerDocumentOpenedListener(ensureWorkspaceForFile);
 
     void (async () => {
-      if (import.meta.env.DEV) {
-        const { installDevBrowserMockIfNeeded } = await import('$lib/services/dev-browser-mock');
-        await installDevBrowserMockIfNeeded({
-          onOpenDocument: openDocumentByPath,
-          onOpenWorkspace: openWorkspaceFolder,
+      const shouldManageSession = isMainSessionWindow();
+      try {
+        if (import.meta.env.DEV) {
+          const { installDevBrowserMockIfNeeded } = await import('$lib/services/dev-browser-mock');
+          await installDevBrowserMockIfNeeded({
+            onOpenDocument: openDocumentByPath,
+            onOpenWorkspace: openWorkspaceFolder,
+          });
+        }
+        if (shouldManageSession) {
+          await restoreSessionTabs();
+          const restoredActive = getActiveTab();
+          if (restoredActive?.filePath && !getWorkspaceRootPath()) {
+            await ensureWorkspaceForFile(restoredActive.filePath);
+          }
+        }
+        cleanup = await mountWindowLifecycle({
+          onOpenFilePath: openDocumentByPath,
+          onOpenDroppedPaths: handleDroppedPaths,
+          onDragHoverChange: (isHovering) => (isDraggingFiles = isHovering),
+          shouldConfirmClose: hasAnyUnsavedTab,
         });
+      } finally {
+        if (shouldManageSession) {
+          markSessionHydrated();
+        }
       }
-      await restoreSessionTabs();
-      const restoredActive = getActiveTab();
-      if (restoredActive?.filePath && !getWorkspaceRootPath()) {
-        await ensureWorkspaceForFile(restoredActive.filePath);
-      }
-      cleanup = await mountWindowLifecycle({
-        onOpenFilePath: openDocumentByPath,
-        onOpenDroppedPaths: handleDroppedPaths,
-        onDragHoverChange: (isHovering) => (isDraggingFiles = isHovering),
-        shouldConfirmClose: hasAnyUnsavedTab,
-      });
     })();
 
     return () => {
@@ -315,8 +339,8 @@
     onToggleSidebar={toggleWorkspaceSidebar}
     onOpenFile={openDocumentViaDialog}
     onOpenFolder={openWorkspaceViaDialog}
-    onSave={() => saveActiveTab({ saveAsCopy: false })}
-    onOpenExport={() => (isExportModalOpen = true)}
+    onSave={() => saveActiveTab({ saveAs: false })}
+    onPrintDocument={() => void handlePrintDocument()}
     onSelectTab={selectTab}
     onCloseTab={closeTab}
     onNewTab={createEmptyTab}
@@ -388,7 +412,7 @@
       onTabFilePathChange={updateTabFilePathById}
       onTabCursorChange={updateTabCursorPosById}
       onNotify={showToast}
-      onOpenExport={() => (isExportModalOpen = true)}
+      onPrintDocument={() => void handlePrintDocument()}
     />
   </div>
 
@@ -402,7 +426,6 @@
     onToggleTheme={toggleThemePreference}
     onLocaleChange={updateLocalePreference}
     onOpenAbout={() => (isAboutModalOpen = true)}
-    onSaveAsCopy={() => saveActiveTab({ saveAsCopy: true })}
     onReloadFromDisk={() => void reloadActiveTabFromDisk()}
   />
   <CommandPalette
@@ -412,13 +435,6 @@
     commands={paletteCommands}
     onClose={() => (isPaletteOpen = false)}
     onOpenFile={openDocumentByPath}
-  />
-  <ExportModal
-    isVisible={isExportModalOpen}
-    onClose={() => (isExportModalOpen = false)}
-    onExportPdf={handleExportPdf}
-    onCopyPlainText={handleCopyText}
-    onSaveAsCopy={() => saveActiveTab({ saveAsCopy: true })}
   />
   <AboutModal isVisible={isAboutModalOpen} onClose={() => (isAboutModalOpen = false)} />
   <ToastStack toasts={getToasts()} />

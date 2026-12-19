@@ -13,13 +13,15 @@
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Pin from '@lucide/svelte/icons/pin';
   import Plus from '@lucide/svelte/icons/plus';
+  import Printer from '@lucide/svelte/icons/printer';
   import Save from '@lucide/svelte/icons/save';
-  import Share from '@lucide/svelte/icons/share';
   import Square from '@lucide/svelte/icons/square';
   import X from '@lucide/svelte/icons/x';
   import { t } from '$lib/i18n/index.svelte';
   import { openParentFolder, revealInExplorer } from '$lib/services/ipc';
+  import { isTabReadOnly } from '$lib/state/tabs.svelte';
   import type { DocumentTab } from '$lib/types/document';
+  import { getViewerPlugin } from '$lib/viewers/registry';
 
   const DRAG_THRESHOLD_PX = 4;
   const TAB_EDGE_FADE_THRESHOLD_PX = 4;
@@ -73,7 +75,7 @@
     onOpenFile: () => void;
     onOpenFolder: () => void;
     onSave: () => void;
-    onOpenExport: () => void;
+    onPrintDocument: () => void;
     onSelectTab: (tabId: string) => void;
     onCloseTab: (tabId: string) => void;
     onNewTab: () => void;
@@ -98,7 +100,7 @@
     onOpenFile,
     onOpenFolder,
     onSave,
-    onOpenExport,
+    onPrintDocument,
     onSelectTab,
     onCloseTab,
     onNewTab,
@@ -124,6 +126,13 @@
 
   let isMacOs = $derived(
     typeof navigator !== 'undefined' && /macintosh|mac os x/i.test(navigator.userAgent),
+  );
+  let canSaveActiveTab = $derived(
+    Boolean(
+      activeTab &&
+        getViewerPlugin(activeTab.viewerId).supportsEdit &&
+        !isTabReadOnly(activeTab),
+    ),
   );
 
   let contextMenu = $state<{ visible: boolean; x: number; y: number; tabId: string | null }>({
@@ -380,6 +389,7 @@
     <button
       class="ghost-btn"
       class:active={Boolean(activeTab?.isDirty)}
+      disabled={!canSaveActiveTab}
       onclick={onSave}
       title={`${t('save')} (Ctrl+S)`}
       aria-label={t('save')}
@@ -388,11 +398,12 @@
     </button>
     <button
       class="ghost-btn"
-      onclick={onOpenExport}
-      title={`${t('export')} (Ctrl+E)`}
-      aria-label={t('export')}
+      disabled={!activeTab}
+      onclick={onPrintDocument}
+      title={t('print')}
+      aria-label={t('print')}
     >
-      <Share size={ACTION_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
+      <Printer size={ACTION_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
     </button>
 
     {#if workspaceRootPath}
@@ -552,10 +563,10 @@
       <button onclick={() => { openParentFolder(menuTargetTab.filePath as string); closeContextMenu(); }}>
         {t('tab_open_folder')}
       </button>
+      <button onclick={() => { onDetachToNewWindow(menuTargetTab); closeContextMenu(); }}>
+        {t('tab_move_window')}
+      </button>
     {/if}
-    <button onclick={() => { onDetachToNewWindow(menuTargetTab); closeContextMenu(); }}>
-      {t('tab_move_window')}
-    </button>
     <hr />
     <button onclick={() => { onCloseTab(menuTargetTab.id); closeContextMenu(); }}>
       {t('tab_close')}

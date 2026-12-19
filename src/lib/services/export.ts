@@ -83,7 +83,13 @@ export function buildPrintableHtml(options: { title: string; bodyHtml: string })
 </html>`;
 }
 
-export function printHtmlDocument(options: { title: string; bodyHtml: string }): void {
+export async function printHtmlDocument(options: {
+  title: string;
+  bodyHtml: string;
+}): Promise<void> {
+  const DOMPurifyModule = await import('dompurify');
+  const safeBodyHtml = DOMPurifyModule.default.sanitize(options.bodyHtml);
+
   const frame = document.createElement('iframe');
   frame.style.position = 'absolute';
   frame.style.width = '0px';
@@ -98,7 +104,7 @@ export function printHtmlDocument(options: { title: string; bodyHtml: string }):
   }
 
   frameDoc.open();
-  frameDoc.write(buildPrintableHtml(options));
+  frameDoc.write(buildPrintableHtml({ title: options.title, bodyHtml: safeBodyHtml }));
   frameDoc.close();
 
   const removeFrame = () => {

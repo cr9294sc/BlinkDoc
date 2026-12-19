@@ -5,7 +5,6 @@
   import PenLine from '@lucide/svelte/icons/pen-line';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Sun from '@lucide/svelte/icons/sun';
-  import X from '@lucide/svelte/icons/x';
   import { getLocale, t } from '$lib/i18n/index.svelte';
   import { getTabReadOnlyReason } from '$lib/state/tabs.svelte';
   import type { DocumentTab, LocaleCode, ThemePreference } from '$lib/types/document';
@@ -25,7 +24,6 @@
     onToggleTheme: () => void;
     onLocaleChange: (locale: LocaleCode) => void;
     onOpenAbout: () => void;
-    onSaveAsCopy: () => void;
     onReloadFromDisk: () => void;
   }
 
@@ -39,26 +37,24 @@
     onToggleTheme,
     onLocaleChange,
     onOpenAbout,
-    onSaveAsCopy,
     onReloadFromDisk,
   }: Props = $props();
 
-  let isCompatPopoverOpen = $state(false);
-
   let readOnlyReason = $derived(getTabReadOnlyReason(activeTab));
   let isReadOnly = $derived(readOnlyReason !== null);
-  let isOfficeDocument = $derived(
-    activeTab?.viewerId === 'word' || activeTab?.viewerId === 'excel',
-  );
 
   let readOnlyLabel = $derived.by(() => {
     switch (readOnlyReason) {
       case 'pdf':
         return t('readonly_pdf');
+      case 'office-readonly':
+        return t('readonly_office');
       case 'large-file':
         return t('readonly_large');
       case 'legacy-binary':
         return t('readonly_legacy');
+      case 'legacy-encoding':
+        return t('readonly_encoding');
       case 'permission-denied':
         return t('readonly_permission');
       case 'user-locked':
@@ -87,20 +83,7 @@
     const nextLocale: LocaleCode = getLocale() === 'zh-CN' ? 'en' : 'zh-CN';
     onLocaleChange(nextLocale);
   }
-
-  function handleWindowClick(): void {
-    if (isCompatPopoverOpen) {
-      isCompatPopoverOpen = false;
-    }
-  }
-
-  $effect(() => {
-    void activeTab?.id;
-    isCompatPopoverOpen = false;
-  });
 </script>
-
-<svelte:window onclick={handleWindowClick} />
 
 <footer class="status-bar glass-chrome tabular-nums" aria-label="Status Bar">
   <div class="status-group status-left">
@@ -133,20 +116,6 @@
           <span>{t('external_change_dirty')}</span>
         </button>
       {/if}
-
-      {#if isOfficeDocument}
-        <button
-          class="status-pill"
-          onclick={(event) => {
-            event.stopPropagation();
-            isCompatPopoverOpen = !isCompatPopoverOpen;
-          }}
-          title={t('office_compat_title')}
-        >
-          <Info size={STATUS_ICON_SIZE_PX} strokeWidth={1.85} />
-          <span>{t('office_compat_badge')}</span>
-        </button>
-      {/if}
     {/if}
   </div>
 
@@ -162,6 +131,9 @@
         {t('wrap')}: {isWordWrapEnabled ? t('on') : t('off')}
       </button>
       <button class="status-btn" onclick={onToggleLineEnding}>{activeTab.lineEnding}</button>
+      <span class="status-metric">{activeTab.encoding || 'UTF-8'}</span>
+    {:else if activeTab && !activeTab.isBinaryDocument && activeTab.encoding}
+      <span class="status-metric">{activeTab.encoding}</span>
     {/if}
 
     {#if activeTab && activeTab.fileSizeBytes > 0}
@@ -203,35 +175,6 @@
     </button>
   </div>
 </footer>
-
-{#if isCompatPopoverOpen && isOfficeDocument}
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div class="compat-popover glass-floating" onclick={(event) => event.stopPropagation()}>
-    <div class="compat-header">
-      <strong>{t('office_compat_title')}</strong>
-      <button
-        class="ghost-btn compat-close-btn"
-        onclick={() => (isCompatPopoverOpen = false)}
-        aria-label={t('tab_close')}
-      >
-        <X size={13} strokeWidth={1.9} />
-      </button>
-    </div>
-    <p class="compat-desc">{t('office_compat_desc')}</p>
-    <div class="compat-actions">
-      <button
-        class="compat-primary-btn"
-        onclick={() => {
-          isCompatPopoverOpen = false;
-          onSaveAsCopy();
-        }}
-      >
-        {t('save_copy')}
-      </button>
-    </div>
-  </div>
-{/if}
 
 <style>
   .status-bar {
@@ -359,59 +302,5 @@
   .status-pill:focus-visible {
     outline: 2px solid var(--accent-color);
     outline-offset: -1px;
-  }
-
-  .compat-popover {
-    position: fixed;
-    left: 12px;
-    bottom: 30px;
-    z-index: 260;
-    width: 310px;
-    max-width: calc(100vw - 24px);
-    padding: 12px;
-    border-radius: 10px;
-    border: 1px solid var(--border-subtle);
-    color: var(--text-primary);
-    font-size: 12px;
-  }
-
-  .compat-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 6px;
-  }
-
-  .compat-close-btn {
-    width: 20px;
-    height: 20px;
-  }
-
-  .compat-desc {
-    margin: 0 0 10px;
-    font-size: 11.5px;
-    line-height: 1.55;
-    color: var(--text-secondary);
-  }
-
-  .compat-actions {
-    display: flex;
-    gap: 6px;
-  }
-
-  .compat-primary-btn {
-    flex: 1;
-    height: 26px;
-    border: none;
-    border-radius: var(--radius-sm);
-    background: var(--accent-color);
-    color: var(--on-accent-text);
-    font-size: 11.5px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .compat-primary-btn:hover {
-    filter: brightness(1.06);
   }
 </style>

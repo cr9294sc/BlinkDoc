@@ -5,8 +5,10 @@ export type ThemePreference = 'dark' | 'light';
 export type LocaleCode = 'zh-CN' | 'en';
 export type ReadOnlyReason =
   | 'pdf'
+  | 'office-readonly'
   | 'large-file'
   | 'legacy-binary'
+  | 'legacy-encoding'
   | 'permission-denied'
   | 'user-locked';
 
@@ -24,6 +26,8 @@ export interface FileProbe {
   isReadOnly: boolean;
   modifiedMs: number;
   lineEnding: LineEndingStyle;
+  encoding: string;
+  isHeuristicEncoding: boolean;
   estimatedLines: number;
 }
 
@@ -49,19 +53,6 @@ export interface TabularPage {
   totalColumns: number;
   sheetStartRow?: number;
   sheetStartCol?: number;
-}
-
-export interface XlsxCellEdit {
-  sheetName: string;
-  row: number;
-  col: number;
-  value: string;
-}
-
-export interface DocxParagraphEdit {
-  paragraphIndex: number;
-  originalText: string;
-  newText: string;
 }
 
 export interface OutlineHeading {
@@ -126,6 +117,8 @@ export interface DocumentTab {
   reloadVersion: number;
   viewerId: ViewerId;
   lineEnding: LineEndingStyle;
+  originalLineEnding: LineEndingStyle;
   encoding: string;
+  isHeuristicEncoding: boolean;
   cursorPos: CursorPosition;
 }

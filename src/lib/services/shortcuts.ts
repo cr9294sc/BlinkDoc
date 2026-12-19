@@ -1,13 +1,12 @@
 export interface ShortcutActions {
   onOpenFile: () => void;
   onSaveFile: () => void;
-  onSaveAsCopy: () => void;
+  onSaveAs: () => void;
   onNewTab: () => void;
   onNewWindow: () => void;
   onCloseActiveTab: () => void;
   onFind: () => void;
   onGotoLine: () => void;
-  onOpenExport: () => void;
   onOpenFilePalette: () => void;
   onOpenCommandPalette: () => void;
   onToggleSidebar: () => void;
@@ -38,7 +37,7 @@ export function createShortcutHandler(actions: ShortcutActions): (event: Keyboar
     }
     if (isPrimaryMod && event.shiftKey && key === 's') {
       event.preventDefault();
-      actions.onSaveAsCopy();
+      actions.onSaveAs();
       return;
     }
     if (isPrimaryMod && key === 'n') {
@@ -69,11 +68,6 @@ export function createShortcutHandler(actions: ShortcutActions): (event: Keyboar
     if (isPrimaryMod && key === 'g') {
       event.preventDefault();
       actions.onGotoLine();
-      return;
-    }
-    if (isPrimaryMod && key === 'e') {
-      event.preventDefault();
-      actions.onOpenExport();
       return;
     }
     if (isPrimaryMod && key === 'b') {

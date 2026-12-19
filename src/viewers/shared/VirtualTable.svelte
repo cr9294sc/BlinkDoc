@@ -21,7 +21,12 @@
     isEditable?: boolean;
     isAutoFitEnabled?: boolean;
     patchedCells?: ReadonlyMap<string, string>;
-    onCellCommit?: (patch: { rowIndex: number; colIndex: number; value: string }) => void;
+    onCellCommit?: (patch: {
+      rowIndex: number;
+      colIndex: number;
+      originalValue: string;
+      value: string;
+    }) => void;
   }
 
   let {
@@ -45,6 +50,12 @@
   let editingCellKey = $state<string | null>(null);
   let editingDraftValue = $state('');
   let editInputEl = $state<HTMLInputElement | null>(null);
+  let activeEditMeta: {
+    rowIndex: number;
+    colIndex: number;
+    originalValue: string;
+    currentValue: string;
+  } | null = null;
   let isCancellingEdit = false;
 
   let sortedRows = $derived.by(() => {
@@ -118,34 +129,64 @@
     sortColumnIdx = null;
   }
 
-  async function beginCellEdit(origRowIndex: number, colIdx: number, currentValue: string): Promise<void> {
+  async function beginCellEdit(
+    origRowIndex: number,
+    colIdx: number,
+    rawOriginalValue: string,
+    currentValue: string,
+  ): Promise<void> {
     if (!isEditable) return;
     const key = `${origRowIndex}:${colIdx}`;
     selectedCellKey = key;
     editingCellKey = key;
     editingDraftValue = currentValue;
+    activeEditMeta = {
+      rowIndex: origRowIndex,
+      colIndex: colIdx,
+      originalValue: rawOriginalValue,
+      currentValue,
+    };
     isCancellingEdit = false;
     await tick();
     editInputEl?.focus();
     editInputEl?.select();
   }
 
-  function commitCellEdit(origRowIndex: number, colIdx: number, originalValue: string): void {
+  function commitCellEdit(
+    origRowIndex: number,
+    colIdx: number,
+    rawOriginalValue: string,
+    displayedValue: string,
+  ): void {
     if (isCancellingEdit) {
       isCancellingEdit = false;
       editingCellKey = null;
+      activeEditMeta = null;
       return;
     }
     const nextValue = editingDraftValue;
     editingCellKey = null;
-    if (nextValue !== originalValue) {
-      onCellCommit({ rowIndex: origRowIndex, colIndex: colIdx, value: nextValue });
+    activeEditMeta = null;
+    if (nextValue !== displayedValue) {
+      onCellCommit({
+        rowIndex: origRowIndex,
+        colIndex: colIdx,
+        originalValue: rawOriginalValue,
+        value: nextValue,
+      });
     }
+  }
+
+  export function flushActiveEdit(): void {
+    if (editingCellKey === null || !activeEditMeta) return;
+    const { rowIndex, colIndex, originalValue, currentValue } = activeEditMeta;
+    commitCellEdit(rowIndex, colIndex, originalValue, currentValue);
   }
 
   function cancelCellEdit(): void {
     isCancellingEdit = true;
     editingCellKey = null;
+    activeEditMeta = null;
   }
 
   $effect(() => {
@@ -208,7 +249,8 @@
           <td class="row-num-cell">{row.rowIndex}</td>
           {#each headers as _, colIdx (colIdx)}
             {@const cellKey = `${row.rowIndex}:${colIdx}`}
-            {@const cellText = getDisplayCell(row.rowIndex, colIdx, row.cells[colIdx] ?? '')}
+            {@const rawCellText = row.cells[colIdx] ?? ''}
+            {@const cellText = getDisplayCell(row.rowIndex, colIdx, rawCellText)}
             {@const isPatched = patchedCells.has(cellKey)}
             {@const isSelected = selectedCellKey === cellKey}
             {@const isEditing = editingCellKey === cellKey}
@@ -216,7 +258,7 @@
               class:patched-cell={isPatched}
               class:selected-cell={isSelected}
               onclick={() => (selectedCellKey = cellKey)}
-              ondblclick={() => void beginCellEdit(row.rowIndex, colIdx, cellText)}
+              ondblclick={() => void beginCellEdit(row.rowIndex, colIdx, rawCellText, cellText)}
             >
               {#if isEditing}
                 <input
@@ -224,7 +266,7 @@
                   bind:value={editingDraftValue}
                   type="text"
                   class="cell-editor-input selectable-content"
-                  onblur={() => commitCellEdit(row.rowIndex, colIdx, cellText)}
+                  onblur={() => commitCellEdit(row.rowIndex, colIdx, rawCellText, cellText)}
                   onkeydown={(event) => {
                     if (event.key === 'Enter') {
                       event.preventDefault();
@@ -244,7 +286,7 @@
                   onkeydown={(event) => {
                     if (isEditable && event.key === 'Enter') {
                       event.preventDefault();
-                      void beginCellEdit(row.rowIndex, colIdx, cellText);
+                      void beginCellEdit(row.rowIndex, colIdx, rawCellText, cellText);
                     }
                   }}
                 >

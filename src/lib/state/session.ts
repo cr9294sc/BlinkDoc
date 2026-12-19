@@ -50,6 +50,19 @@ function normalizeRestoredViewerId(candidate: string | undefined, extension: str
   return getDefaultViewerId(extension);
 }
 
+export function normalizeLineEndingsToLf(text: string): string {
+  return text.replace(/\r\n/g, '\n');
+}
+
+function isValidPersistedSnapshot(candidate: unknown): candidate is PersistedTabSnapshot {
+  if (typeof candidate !== 'object' || candidate === null) return false;
+  const record = candidate as Partial<PersistedTabSnapshot>;
+  if (typeof record.id !== 'string' || !record.id) return false;
+  if (record.filePath !== null && typeof record.filePath !== 'string') return false;
+  if (typeof record.content !== 'string') return false;
+  return true;
+}
+
 export async function restoreSessionSnapshot(
   createTabFromSnapshot: (fields: Partial<DocumentTab>) => DocumentTab,
 ): Promise<{ tabs: DocumentTab[]; activeTabId: string } | null> {
@@ -58,11 +71,14 @@ export async function restoreSessionSnapshot(
   if (!raw) return null;
 
   try {
-    const parsed = JSON.parse(raw) as { activeTabId?: string; tabs?: PersistedTabSnapshot[] };
+    const parsed = JSON.parse(raw) as { activeTabId?: unknown; tabs?: unknown };
     if (!Array.isArray(parsed.tabs) || parsed.tabs.length === 0) return null;
 
     const restored: DocumentTab[] = [];
-    for (const saved of parsed.tabs) {
+    for (const candidate of parsed.tabs) {
+      if (!isValidPersistedSnapshot(candidate)) continue;
+      const saved = candidate;
+
       if (saved.filePath) {
         try {
           const probe = await fetchFileProbe(saved.filePath);
@@ -72,15 +88,16 @@ export async function restoreSessionSnapshot(
             isBinary && ext !== 'xlsx' && ext !== 'xls'
               ? await fetchBinaryDocument(saved.filePath)
               : null;
-          const content =
+          const rawContent =
             !isBinary && !probe.isLargeText ? await fetchTextDocument(saved.filePath) : '';
+          const normalizedContent = normalizeLineEndingsToLf(rawContent);
           restored.push(
             createTabFromSnapshot({
               id: saved.id,
               title: getFileName(saved.filePath),
               filePath: saved.filePath,
-              content,
-              originalContent: content,
+              content: normalizedContent,
+              originalContent: normalizedContent,
               binaryBytes,
               extension: ext,
               fileSizeBytes: probe.fileSizeBytes,
@@ -88,33 +105,43 @@ export async function restoreSessionSnapshot(
               isBinaryDocument: isBinary,
               isFileReadOnly: Boolean(probe.isReadOnly),
               isUserLocked: false,
-              isPinned: saved.isPinned,
+              isPinned: Boolean(saved.isPinned),
+              modifiedMs: probe.modifiedMs,
               viewerId: normalizeRestoredViewerId(saved.viewerId, ext),
               lineEnding: probe.lineEnding,
+              originalLineEnding: probe.lineEnding,
+              encoding: probe.encoding || 'UTF-8',
+              isHeuristicEncoding: Boolean(probe.isHeuristicEncoding),
             }),
           );
         } catch {
           // Skip missing or unreadable historical files during session restore.
         }
       } else if (saved.content) {
+        const normalizedContent = normalizeLineEndingsToLf(saved.content);
         restored.push(
           createTabFromSnapshot({
             id: saved.id,
-            title: saved.title,
-            content: saved.content,
-            originalContent: saved.content,
-            extension: saved.extension,
-            isDirty: saved.isDirty,
-            isPinned: saved.isPinned,
-            viewerId: normalizeRestoredViewerId(saved.viewerId, saved.extension),
+            title: typeof saved.title === 'string' && saved.title ? saved.title : '',
+            content: normalizedContent,
+            originalContent: normalizedContent,
+            extension: typeof saved.extension === 'string' ? saved.extension : '',
+            isDirty: Boolean(saved.isDirty),
+            isPinned: Boolean(saved.isPinned),
+            viewerId: normalizeRestoredViewerId(saved.viewerId, saved.extension ?? ''),
+            lineEnding: 'CRLF',
+            originalLineEnding: 'CRLF',
+            encoding: 'UTF-8',
+            isHeuristicEncoding: false,
           }),
         );
       }
     }
 
     if (restored.length === 0) return null;
-    const activeTabId = restored.some((tab) => tab.id === parsed.activeTabId)
-      ? (parsed.activeTabId as string)
+    const requestedActiveId = typeof parsed.activeTabId === 'string' ? parsed.activeTabId : '';
+    const activeTabId = restored.some((tab) => tab.id === requestedActiveId)
+      ? requestedActiveId
       : restored[0].id;
     return { tabs: restored, activeTabId };
   } catch {

@@ -2,13 +2,11 @@ import { getFileExtension, getFileName, getParentDirectory, joinChildPath } from
 import type {
   CellPatch,
   DirectoryEntry,
-  DocxParagraphEdit,
   ExcelSheetSummary,
   FileProbe,
   TabularPage,
   TextWindow,
   WorkspaceFileEntry,
-  XlsxCellEdit,
 } from '$lib/types/document';
 
 interface MockFileRecord {
@@ -656,6 +654,8 @@ export async function installDevBrowserMockIfNeeded(options: {
         isReadOnly: record.isReadOnly,
         modifiedMs: record.modifiedMs,
         lineEnding: record.content.includes('\r\n') ? 'CRLF' : 'LF',
+        encoding: record.binaryBytes ? '' : 'UTF-8',
+        isHeuristicEncoding: false,
         estimatedLines: record.binaryBytes ? 0 : record.content.split(/\r?\n/).length,
       };
       return probe;
@@ -759,43 +759,6 @@ export async function installDevBrowserMockIfNeeded(options: {
         return buildTabularPageFromRows([], [], searchQuery);
       }
       return buildTabularPageFromRows(sheet.headers, sheet.rows, searchQuery);
-    }
-
-    if (command === 'patch_xlsx_cells') {
-      const sourcePath = String(payload.sourcePath ?? '');
-      const targetPath = String(payload.targetPath ?? '') || sourcePath;
-      const edits = (payload.edits as XlsxCellEdit[] | undefined) ?? [];
-      const workbook = excelWorkbooks.get(sourcePath);
-      if (workbook) {
-        for (const edit of edits) {
-          const sheet = workbook.sheets.get(edit.sheetName);
-          const zeroDataRow = edit.row - 2;
-          const zeroCol = edit.col - 1;
-          if (sheet && zeroDataRow >= 0 && sheet.rows[zeroDataRow]) {
-            sheet.rows[zeroDataRow][zeroCol] = edit.value;
-          }
-        }
-        const record = mockFiles.get(sourcePath);
-        if (record) {
-          mockFiles.set(targetPath, { ...record, modifiedMs: Date.now() });
-        }
-      }
-      return null;
-    }
-
-    if (command === 'patch_docx_paragraphs') {
-      const sourcePath = String(payload.sourcePath ?? '');
-      const targetPath = String(payload.targetPath ?? '') || sourcePath;
-      const edits = (payload.edits as DocxParagraphEdit[] | undefined) ?? [];
-      const sourceRecord = mockFiles.get(sourcePath);
-      if (sourceRecord) {
-        mockFiles.set(targetPath, {
-          ...sourceRecord,
-          modifiedMs: Date.now(),
-        });
-      }
-      void edits;
-      return null;
     }
 
     if (command === 'plugin:dialog|confirm' || command === 'plugin:dialog|ask') {

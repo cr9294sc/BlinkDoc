@@ -1,41 +1,24 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from 'svelte';
   import ExternalLink from '@lucide/svelte/icons/external-link';
-  import FilePlus2 from '@lucide/svelte/icons/file-plus-2';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
-  import Save from '@lucide/svelte/icons/save';
+  import Printer from '@lucide/svelte/icons/printer';
   import Search from '@lucide/svelte/icons/search';
-  import Undo2 from '@lucide/svelte/icons/undo-2';
-  import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
   import { handoffToDefaultAppAndClose } from '$lib/services/handoff';
-  import {
-    DocumentIpcError,
-    fetchBinaryDocument,
-    patchDocxParagraphs,
-    saveBinaryDocument,
-    saveDocumentDialog,
-  } from '$lib/services/ipc';
-  import { setTabOutlineHeadings, syncTabModifiedTime } from '$lib/state/tabs.svelte';
-  import type { DocxParagraphEdit, OutlineHeading } from '$lib/types/document';
+  import { setTabOutlineHeadings } from '$lib/state/tabs.svelte';
+  import type { OutlineHeading } from '$lib/types/document';
   import type { ViewerProps } from '$lib/types/viewer';
   import ContextToolbar from '../shared/ContextToolbar.svelte';
   import FindBar from '../shared/FindBar.svelte';
 
-  interface XmlParagraphMeta {
+  interface OutlineParagraphMeta {
     paragraphIndex: number;
-    originalText: string;
     normalizedText: string;
-    isSafeToPatch: boolean;
     headingLevel: number | null;
-  }
-
-  interface UndoSnapshot {
-    paragraphIndex: number;
-    previousText: string;
   }
 
   const MIN_ZOOM_PCT = 60;
@@ -44,24 +27,8 @@
   const TOOLBAR_ICON_SIZE_PX = 14;
   const ICON_STROKE = 1.85;
   const WORD_NAMESPACE = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-  const UNSAFE_LOCAL_TAGS = new Set([
-    'drawing',
-    'pict',
-    'fldChar',
-    'instrText',
-    'AlternateContent',
-    'object',
-  ]);
 
-  let {
-    tab,
-    isReadOnly,
-    onRegisterHandle,
-    onBinaryBytesChange,
-    onDirtyChange,
-    onFilePathChange,
-    onNotify,
-  }: ViewerProps = $props();
+  let { tab, onRegisterHandle, onPrintDocument }: ViewerProps = $props();
 
   let viewportEl = $state<HTMLDivElement | null>(null);
   let stageHostEl = $state<HTMLDivElement | null>(null);
@@ -75,19 +42,11 @@
   let matchCount = $state(0);
   let activeMatchIdx = $state(0);
 
-  let paragraphMetaByIndex = new Map<number, XmlParagraphMeta>();
   let renderedElementsByIndex = new Map<number, HTMLElement>();
-  let pendingEdits = $state<Map<number, DocxParagraphEdit>>(new Map());
-  let undoStack = $state<UndoSnapshot[]>([]);
-  let activeParagraphDraftBeforeInput = new Map<number, string>();
-
   const runRender = createLatestOnly();
   let lastSourceKey = '';
 
   let isLegacyBinaryFormat = $derived(tab.extension === 'doc' || tab.extension === 'rtf');
-  let canEditParagraphs = $derived(!isReadOnly && !isLegacyBinaryFormat);
-  let hasPendingEdits = $derived(pendingEdits.size > 0);
-  let canUndo = $derived(undoStack.length > 0 && canEditParagraphs);
 
   function normalizeText(value: string): string {
     return value.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
@@ -95,8 +54,7 @@
 
   function detectHeadingLevel(paragraphEl: Element): number | null {
     const styleEl = paragraphEl.getElementsByTagNameNS(WORD_NAMESPACE, 'pStyle')[0];
-    const styleVal =
-      styleEl?.getAttribute('w:val') ?? styleEl?.getAttribute('val') ?? '';
+    const styleVal = styleEl?.getAttribute('w:val') ?? styleEl?.getAttribute('val') ?? '';
     const headingMatch = /^(?:Heading|heading|标题)\s*([1-6])$/i.exec(styleVal.trim());
     if (headingMatch) {
       return Number(headingMatch[1]);
@@ -116,22 +74,7 @@
     return null;
   }
 
-  function hasUnsafeDescendant(paragraphEl: Element): boolean {
-    const nestedParagraphs = paragraphEl.getElementsByTagNameNS(WORD_NAMESPACE, 'p');
-    if (nestedParagraphs.length > 0) return true;
-
-    const allNodes = paragraphEl.getElementsByTagName('*');
-    for (let idx = 0; idx < allNodes.length; idx++) {
-      const node = allNodes[idx];
-      const localName = node.localName || node.nodeName.split(':').pop() || '';
-      if (UNSAFE_LOCAL_TAGS.has(localName)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function extractParagraphRawText(paragraphEl: Element): string {
+  function extractParagraphText(paragraphEl: Element): string {
     const chunks: string[] = [];
     const walk = (node: Node): void => {
       if (node.nodeType === Node.ELEMENT_NODE) {
@@ -155,8 +98,8 @@
     return chunks.join('');
   }
 
-  async function parseDocxXmlMetadata(buffer: ArrayBuffer): Promise<{
-    paragraphs: XmlParagraphMeta[];
+  async function parseDocxOutlineHeadings(buffer: ArrayBuffer): Promise<{
+    paragraphs: OutlineParagraphMeta[];
     headings: OutlineHeading[];
   }> {
     const JSZipModule = await import('jszip');
@@ -170,36 +113,51 @@
     const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
     const paragraphNodes = Array.from(xmlDoc.getElementsByTagNameNS(WORD_NAMESPACE, 'p'));
 
-    const paragraphs: XmlParagraphMeta[] = [];
+    const paragraphs: OutlineParagraphMeta[] = [];
     const headings: OutlineHeading[] = [];
 
     paragraphNodes.forEach((pNode, paragraphIndex) => {
-      const originalText = extractParagraphRawText(pNode);
-      const normalizedText = normalizeText(originalText);
-      const hasTextNodes = pNode.getElementsByTagNameNS(WORD_NAMESPACE, 't').length > 0;
-      const isSafeToPatch =
-        hasTextNodes && normalizedText.length > 0 && !hasUnsafeDescendant(pNode);
+      const normalizedText = normalizeText(extractParagraphText(pNode));
       const headingLevel = detectHeadingLevel(pNode);
+      if (!headingLevel || !normalizedText) return;
 
       paragraphs.push({
         paragraphIndex,
-        originalText,
         normalizedText,
-        isSafeToPatch,
         headingLevel,
       });
-
-      if (headingLevel && normalizedText) {
-        headings.push({
-          id: `word-heading-${paragraphIndex}`,
-          level: headingLevel,
-          text: normalizedText,
-          paragraphIndex,
-        });
-      }
+      headings.push({
+        id: `word-heading-${paragraphIndex}`,
+        level: headingLevel,
+        text: normalizedText,
+        paragraphIndex,
+      });
     });
 
     return { paragraphs, headings };
+  }
+
+  function bindHeadingElements(paragraphs: OutlineParagraphMeta[]): void {
+    if (!stageHostEl) return;
+    const domParagraphs = Array.from(stageHostEl.querySelectorAll<HTMLElement>('p'));
+    let domCursor = 0;
+
+    for (const meta of paragraphs) {
+      let matchedEl: HTMLElement | null = null;
+      for (let probeIdx = domCursor; probeIdx < domParagraphs.length; probeIdx++) {
+        const candidate = domParagraphs[probeIdx];
+        const candidateText = normalizeText(candidate.innerText || candidate.textContent || '');
+        if (candidateText === meta.normalizedText) {
+          matchedEl = candidate;
+          domCursor = probeIdx + 1;
+          break;
+        }
+      }
+
+      if (!matchedEl) continue;
+      renderedElementsByIndex.set(meta.paragraphIndex, matchedEl);
+      matchedEl.id = `word-heading-${meta.paragraphIndex}`;
+    }
   }
 
   async function renderDocxPreview(): Promise<void> {
@@ -211,10 +169,6 @@
 
     isLoading = true;
     errorMessage = null;
-    pendingEdits = new Map();
-    undoStack = [];
-    activeParagraphDraftBeforeInput.clear();
-    paragraphMetaByIndex.clear();
     renderedElementsByIndex.clear();
 
     try {
@@ -225,11 +179,11 @@
       ) as ArrayBuffer;
 
       const parsed = await runRender(async () => {
-        const [{ renderAsync }, xmlMeta] = await Promise.all([
+        const [{ renderAsync }, outlineMeta] = await Promise.all([
           import('docx-preview'),
-          parseDocxXmlMetadata(buffer),
+          parseDocxOutlineHeadings(buffer),
         ]);
-        return { renderAsync, xmlMeta };
+        return { renderAsync, outlineMeta };
       });
 
       isLoading = false;
@@ -247,11 +201,8 @@
         useBase64URL: true,
       });
 
-      for (const meta of parsed.xmlMeta.paragraphs) {
-        paragraphMetaByIndex.set(meta.paragraphIndex, meta);
-      }
-      setTabOutlineHeadings(tab.id, parsed.xmlMeta.headings);
-      bindRenderedParagraphs(parsed.xmlMeta.paragraphs);
+      setTabOutlineHeadings(tab.id, parsed.outlineMeta.headings);
+      bindHeadingElements(parsed.outlineMeta.paragraphs);
     } catch (reason) {
       if (!isAbortError(reason)) {
         errorMessage = String(reason);
@@ -259,94 +210,6 @@
       setTabOutlineHeadings(tab.id, []);
       isLoading = false;
     }
-  }
-
-  function bindRenderedParagraphs(paragraphs: XmlParagraphMeta[]): void {
-    if (!stageHostEl) return;
-    const domParagraphs = Array.from(stageHostEl.querySelectorAll<HTMLElement>('p'));
-    let domCursor = 0;
-
-    for (const meta of paragraphs) {
-      if (!meta.normalizedText) continue;
-
-      let matchedEl: HTMLElement | null = null;
-      for (let probeIdx = domCursor; probeIdx < domParagraphs.length; probeIdx++) {
-        const candidate = domParagraphs[probeIdx];
-        const candidateText = normalizeText(candidate.innerText || candidate.textContent || '');
-        if (candidateText === meta.normalizedText) {
-          matchedEl = candidate;
-          domCursor = probeIdx + 1;
-          break;
-        }
-      }
-
-      if (!matchedEl) continue;
-      renderedElementsByIndex.set(meta.paragraphIndex, matchedEl);
-      matchedEl.dataset.paragraphIndex = String(meta.paragraphIndex);
-      if (meta.headingLevel) {
-        matchedEl.id = `word-heading-${meta.paragraphIndex}`;
-      }
-
-      if (meta.isSafeToPatch) {
-        matchedEl.classList.add('safe-micro-editable');
-        matchedEl.contentEditable = canEditParagraphs ? 'true' : 'false';
-        matchedEl.spellcheck = false;
-        matchedEl.onfocus = () => {
-          activeParagraphDraftBeforeInput.set(
-            meta.paragraphIndex,
-            matchedEl?.innerText ?? meta.originalText,
-          );
-        };
-        matchedEl.oninput = () => {
-          if (!canEditParagraphs || !matchedEl) return;
-          const prevText =
-            activeParagraphDraftBeforeInput.get(meta.paragraphIndex) ?? meta.originalText;
-          const nextText = matchedEl.innerText.replace(/\r?\n/g, ' ');
-          if (nextText !== prevText) {
-            undoStack = [...undoStack, { paragraphIndex: meta.paragraphIndex, previousText: prevText }];
-            activeParagraphDraftBeforeInput.set(meta.paragraphIndex, nextText);
-          }
-          updatePendingEdit(meta, nextText);
-        };
-      }
-    }
-  }
-
-  function syncEditableAttributes(): void {
-    for (const [paragraphIndex, element] of renderedElementsByIndex.entries()) {
-      const meta = paragraphMetaByIndex.get(paragraphIndex);
-      if (!meta?.isSafeToPatch) continue;
-      element.contentEditable = canEditParagraphs ? 'true' : 'false';
-    }
-  }
-
-  function updatePendingEdit(meta: XmlParagraphMeta, nextText: string): void {
-    const nextMap = new Map(pendingEdits);
-    if (normalizeText(nextText) === meta.normalizedText) {
-      nextMap.delete(meta.paragraphIndex);
-    } else {
-      nextMap.set(meta.paragraphIndex, {
-        paragraphIndex: meta.paragraphIndex,
-        originalText: meta.originalText,
-        newText: nextText,
-      });
-    }
-    pendingEdits = nextMap;
-    onDirtyChange(nextMap.size > 0);
-  }
-
-  function undoLastMicroEdit(): void {
-    if (!canUndo) return;
-    const latest = undoStack[undoStack.length - 1];
-    undoStack = undoStack.slice(0, -1);
-
-    const meta = paragraphMetaByIndex.get(latest.paragraphIndex);
-    const domEl = renderedElementsByIndex.get(latest.paragraphIndex);
-    if (!meta || !domEl) return;
-
-    domEl.innerText = latest.previousText;
-    activeParagraphDraftBeforeInput.set(latest.paragraphIndex, latest.previousText);
-    updatePendingEdit(meta, latest.previousText);
   }
 
   function fitWidth(): void {
@@ -384,56 +247,6 @@
     activeMatchIdx = 0;
   }
 
-  async function saveWordDocument(options?: { saveAsCopy?: boolean }): Promise<boolean> {
-    if (isLegacyBinaryFormat) return false;
-    const saveAsCopy = options?.saveAsCopy ?? false;
-
-    try {
-      let targetPath = !saveAsCopy && tab.filePath ? tab.filePath : null;
-      if (!targetPath) {
-        targetPath = await saveDocumentDialog({
-          title: saveAsCopy ? t('save_copy') : t('save'),
-          defaultPath: `${toSafeFileBaseName(tab.title)}${saveAsCopy ? '_copy' : ''}.docx`,
-          filters: [{ name: 'Word Document (*.docx)', extensions: ['docx'] }],
-        });
-        if (!targetPath) return true;
-      }
-
-      if (tab.filePath) {
-        await patchDocxParagraphs({
-          sourcePath: tab.filePath,
-          targetPath: targetPath === tab.filePath ? null : targetPath,
-          edits: Array.from(pendingEdits.values()),
-        });
-        const reloadedBytes = await fetchBinaryDocument(targetPath);
-        lastSourceKey = `${tab.id}:${tab.reloadVersion}:${reloadedBytes.byteLength}`;
-        onBinaryBytesChange(reloadedBytes);
-      } else if (tab.binaryBytes) {
-        await saveBinaryDocument(targetPath, tab.binaryBytes);
-      } else {
-        return false;
-      }
-
-      pendingEdits = new Map();
-      undoStack = [];
-      onDirtyChange(false);
-      if (targetPath !== tab.filePath) {
-        onFilePathChange(targetPath);
-      }
-      await syncTabModifiedTime(targetPath);
-      onNotify(t('saved'), 'success');
-    } catch (reason) {
-      if (reason instanceof DocumentIpcError && reason.code === 'PARSE_ERROR') {
-        onNotify(t('word_patch_unsafe'), 'error');
-      } else if (reason instanceof DocumentIpcError && reason.code === 'FILE_LOCKED') {
-        onNotify(t('error_locked'), 'error');
-      } else {
-        onNotify(`${t('error_save')}: ${String(reason)}`, 'error');
-      }
-    }
-    return true;
-  }
-
   $effect(() => {
     const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.binaryBytes?.byteLength ?? 0}`;
     if (sourceKey !== lastSourceKey) {
@@ -443,17 +256,11 @@
   });
 
   $effect(() => {
-    void canEditParagraphs;
-    untrack(() => syncEditableAttributes());
-  });
-
-  $effect(() => {
     onRegisterHandle({
       triggerSearch: () => {
         isFindVisible = true;
         findBarRef?.focusInput?.();
       },
-      save: (options) => saveWordDocument(options),
       getExportHtml: () => stageHostEl?.innerHTML ?? '',
       getPlainText: () => stageHostEl?.innerText ?? '',
       scrollToHeading,
@@ -504,38 +311,22 @@
         >
           <Search size={TOOLBAR_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
         </button>
-        <button
-          class="ghost-btn"
-          disabled={!canUndo}
-          onclick={undoLastMicroEdit}
-          title={t('undo_edits')}
-          aria-label={t('undo_edits')}
-        >
-          <Undo2 size={TOOLBAR_ICON_SIZE_PX} strokeWidth={ICON_STROKE} />
-        </button>
       </div>
     {/snippet}
 
     {#snippet right()}
       <div class="toolbar-group">
-        <button
-          class="toolbar-pill"
-          disabled={isLegacyBinaryFormat || isReadOnly || !hasPendingEdits}
-          onclick={() => void saveWordDocument({ saveAsCopy: false })}
-          title={`${t('save')} (Ctrl+S)`}
-        >
-          <Save size={13} strokeWidth={ICON_STROKE} />
-          <span>{t('save')}</span>
-        </button>
-        <button
-          class="toolbar-pill"
-          disabled={isLegacyBinaryFormat}
-          onclick={() => void saveWordDocument({ saveAsCopy: true })}
-          title={t('save_copy')}
-        >
-          <FilePlus2 size={13} strokeWidth={ICON_STROKE} />
-          <span>{t('save_copy')}</span>
-        </button>
+        {#if onPrintDocument && !isLegacyBinaryFormat}
+          <button
+            class="toolbar-pill"
+            disabled={isLoading || Boolean(errorMessage)}
+            onclick={() => onPrintDocument?.()}
+            title={t('print')}
+          >
+            <Printer size={13} strokeWidth={ICON_STROKE} />
+            <span>{t('print')}</span>
+          </button>
+        {/if}
         {#if tab.filePath}
           <span class="toolbar-divider" aria-hidden="true"></span>
           <button
@@ -582,10 +373,7 @@
     {:else if errorMessage}
       <div class="state-message error">{errorMessage}</div>
     {:else}
-      <div
-        class="word-stage-scaler"
-        style="zoom: {zoomPct / 100};"
-      >
+      <div class="word-stage-scaler" style="zoom: {zoomPct / 100};">
         <div class="word-stage selectable-content" bind:this={stageHostEl}></div>
       </div>
     {/if}
@@ -635,22 +423,6 @@
     box-shadow: var(--paper-shadow);
     border-radius: 6px;
     margin-bottom: 0;
-  }
-
-  .word-stage :global(.safe-micro-editable[contenteditable='true']) {
-    border-radius: 3px;
-    transition: background-color 100ms ease, box-shadow 100ms ease;
-    cursor: text;
-    outline: none;
-  }
-
-  .word-stage :global(.safe-micro-editable[contenteditable='true']:hover) {
-    background: rgba(37, 99, 235, 0.06);
-  }
-
-  .word-stage :global(.safe-micro-editable[contenteditable='true']:focus) {
-    background: rgba(37, 99, 235, 0.10);
-    box-shadow: 0 0 0 1.5px var(--accent-color);
   }
 
   .legacy-notice,

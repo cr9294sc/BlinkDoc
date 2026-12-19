@@ -44,8 +44,8 @@ export const VIEWER_REGISTRY: Readonly<Record<ViewerId, ViewerPlugin>> = Object.
     labelKey: 'viewer_excel',
     extensions: ['xlsx', 'xls', 'xlsm', 'xlsb', 'ods'],
     isDefaultForExtensions: ['xlsx', 'xls', 'xlsm', 'xlsb', 'ods'],
-    supportsEdit: true,
-    savePolicy: 'direct',
+    supportsEdit: false,
+    savePolicy: 'none',
     load: () => import('../../viewers/excel/ExcelViewer.svelte'),
   }),
   word: withViewerDefaults({
@@ -53,8 +53,8 @@ export const VIEWER_REGISTRY: Readonly<Record<ViewerId, ViewerPlugin>> = Object.
     labelKey: 'viewer_word',
     extensions: ['docx', 'doc', 'rtf'],
     isDefaultForExtensions: ['docx', 'doc', 'rtf'],
-    supportsEdit: true,
-    savePolicy: 'direct',
+    supportsEdit: false,
+    savePolicy: 'none',
     load: () => import('../../viewers/word/WordViewer.svelte'),
   }),
   pdf: withViewerDefaults({
@@ -63,7 +63,7 @@ export const VIEWER_REGISTRY: Readonly<Record<ViewerId, ViewerPlugin>> = Object.
     extensions: ['pdf'],
     isDefaultForExtensions: ['pdf'],
     supportsEdit: false,
-    savePolicy: 'copy-only',
+    savePolicy: 'none',
     load: () => import('../../viewers/pdf/PdfViewer.svelte'),
   }),
 });

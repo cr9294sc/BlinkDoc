@@ -22,7 +22,7 @@
     onTabFilePathChange: (tabId: string, newPath: string) => void;
     onTabCursorChange: (tabId: string, position: CursorPosition) => void;
     onNotify: (message: string, variant?: 'success' | 'error') => void;
-    onOpenExport?: () => void;
+    onPrintDocument?: () => void;
   }
 
   let props: Props = $props();
@@ -119,7 +119,7 @@
             onFilePathChange={(newPath) => props.onTabFilePathChange(mountedTab.id, newPath)}
             onCursorChange={(pos) => props.onTabCursorChange(mountedTab.id, pos)}
             onNotify={props.onNotify}
-            onOpenExport={props.onOpenExport}
+            onPrintDocument={props.onPrintDocument}
           />
         {:else}
           <div class="host-state">{t('loading_doc')}</div>

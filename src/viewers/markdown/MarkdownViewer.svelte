@@ -8,8 +8,8 @@
   import Heading3 from '@lucide/svelte/icons/heading-3';
   import Italic from '@lucide/svelte/icons/italic';
   import List from '@lucide/svelte/icons/list';
+  import Printer from '@lucide/svelte/icons/printer';
   import Quote from '@lucide/svelte/icons/quote';
-  import Share from '@lucide/svelte/icons/share';
   import Table2 from '@lucide/svelte/icons/table-2';
   import { t } from '$lib/i18n/index.svelte';
   import { setTabOutlineHeadings } from '$lib/state/tabs.svelte';
@@ -38,7 +38,7 @@
     onRegisterHandle,
     onContentChange,
     onCursorChange,
-    onOpenExport,
+    onPrintDocument,
   }: ViewerProps = $props();
 
   let viewMode = $state<MarkdownViewMode>('split');
@@ -327,15 +327,15 @@
           </div>
         {/if}
 
-        {#if onOpenExport}
+        {#if onPrintDocument}
           <button
             class="toolbar-pill"
-            onclick={() => onOpenExport?.()}
-            title={t('export')}
-            aria-label={t('export')}
+            onclick={() => onPrintDocument?.()}
+            title={t('print')}
+            aria-label={t('print')}
           >
-            <Share size={13} strokeWidth={ICON_STROKE} />
-            <span>{t('export')}</span>
+            <Printer size={13} strokeWidth={ICON_STROKE} />
+            <span>{t('print')}</span>
           </button>
         {/if}
       </div>

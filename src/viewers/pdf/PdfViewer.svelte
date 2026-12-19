@@ -10,14 +10,9 @@
   import Printer from '@lucide/svelte/icons/printer';
   import RotateCw from '@lucide/svelte/icons/rotate-cw';
   import Scan from '@lucide/svelte/icons/scan';
-  import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
   import { handoffToDefaultAppAndClose } from '$lib/services/handoff';
-  import {
-    saveBinaryDocument,
-    saveDocumentDialog,
-  } from '$lib/services/ipc';
   import type { ViewerProps } from '$lib/types/viewer';
   import ContextToolbar from '../shared/ContextToolbar.svelte';
   import FindBar from '../shared/FindBar.svelte';
@@ -29,7 +24,7 @@
   const TOOLBAR_ICON_SIZE_PX = 14;
   const ICON_STROKE = 1.85;
 
-  let { tab, onRegisterHandle, onNotify }: ViewerProps = $props();
+  let { tab, onRegisterHandle }: ViewerProps = $props();
 
   let canvasEl = $state<HTMLCanvasElement | null>(null);
   let viewportEl = $state<HTMLDivElement | null>(null);
@@ -204,19 +199,6 @@
     return chunks.join('\n\n');
   }
 
-  async function savePdfCopy(): Promise<boolean> {
-    if (!tab.binaryBytes) return false;
-    const chosen = await saveDocumentDialog({
-      title: t('save_copy'),
-      defaultPath: `${toSafeFileBaseName(tab.title)}_copy.pdf`,
-      filters: [{ name: 'PDF Document (*.pdf)', extensions: ['pdf'] }],
-    });
-    if (!chosen) return true;
-    await saveBinaryDocument(chosen, tab.binaryBytes);
-    onNotify(t('saved'), 'success');
-    return true;
-  }
-
   $effect(() => {
     const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.binaryBytes?.byteLength ?? 0}`;
     if (sourceKey !== lastSourceKey) {
@@ -231,7 +213,6 @@
         isFindVisible = true;
         findBarRef?.focusInput?.();
       },
-      save: () => savePdfCopy(),
       print: async () => {
         if (pdfDocument) {
           await printPdfDocument({ pdfDoc: pdfDocument, title: tab.title, rotationDegrees });

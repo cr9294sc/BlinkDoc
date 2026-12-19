@@ -8,7 +8,7 @@ export type SavePolicy = 'direct' | 'copy-only' | 'none';
 export interface ViewerHandle {
   triggerSearch?: () => void;
   triggerGotoLine?: () => void;
-  save?: (options?: { saveAsCopy?: boolean }) => Promise<boolean>;
+  save?: (options?: { saveAs?: boolean }) => Promise<boolean>;
   getExportHtml?: () => string;
   getPlainText?: () => Promise<string> | string;
   print?: () => Promise<void>;
@@ -28,7 +28,7 @@ export interface ViewerProps {
   onFilePathChange: (newPath: string) => void;
   onCursorChange: (position: CursorPosition) => void;
   onNotify: (message: string, variant?: 'success' | 'error') => void;
-  onOpenExport?: () => void;
+  onPrintDocument?: () => void;
 }
 
 export interface ViewerPlugin {

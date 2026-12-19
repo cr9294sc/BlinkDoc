@@ -10,14 +10,18 @@ import {
   fetchTextDocument,
   openDocumentDialog,
   openDocumentWindow,
-  saveBinaryDocument,
   saveDocumentDialog,
   saveTextDocument,
 } from '$lib/services/ipc';
 import type { CursorPosition, DocumentTab, OutlineHeading, ReadOnlyReason } from '$lib/types/document';
 import type { ViewerHandle, ViewerId } from '$lib/types/viewer';
 import { getDefaultViewerId, getViewerPlugin } from '$lib/viewers/registry';
-import { persistSessionSnapshot, restoreSessionSnapshot } from './session';
+import { deleteCsvDraft } from './csv-drafts';
+import {
+  normalizeLineEndingsToLf,
+  persistSessionSnapshot,
+  restoreSessionSnapshot,
+} from './session';
 import { showToast } from './toast.svelte';
 
 const BINARY_EXTENSIONS = new Set([
@@ -39,7 +43,21 @@ let activeTabId = $state<string>(initialBlankTab.id);
 const viewerHandlesByTabId = new Map<string, ViewerHandle>();
 let outlineHeadingsByTabId = $state<Record<string, OutlineHeading[]>>({});
 let documentOpenedListener: ((filePath: string) => Promise<void> | void) | null = null;
-let isCheckingExternalChange = false;
+const inFlightOpenByPath = new Map<string, Promise<void>>();
+const checkingExternalTabIds = new Set<string>();
+let isSessionHydrated = $state(false);
+
+function isTextTabModified(tab: DocumentTab): boolean {
+  return tab.content !== tab.originalContent || tab.lineEnding !== tab.originalLineEnding;
+}
+
+export function markSessionHydrated(): void {
+  isSessionHydrated = true;
+}
+
+export function canPersistSession(): boolean {
+  return isSessionHydrated;
+}
 
 function genTabId(): string {
   tabSequence += 1;
@@ -68,7 +86,9 @@ function createBlankTab(overrides?: Partial<DocumentTab>): DocumentTab {
     reloadVersion: 0,
     viewerId: 'text',
     lineEnding: 'CRLF',
+    originalLineEnding: 'CRLF',
     encoding: 'UTF-8',
+    isHeuristicEncoding: false,
     cursorPos: { line: 1, col: 1, selectionLen: 0 },
     ...overrides,
   };
@@ -86,6 +106,7 @@ function isBlankReusableTab(candidate: DocumentTab | undefined): candidate is Do
 
 function removeTabAuxiliaryState(tabId: string): void {
   viewerHandlesByTabId.delete(tabId);
+  deleteCsvDraft(tabId);
   if (tabId in outlineHeadingsByTabId) {
     const nextOutlines = { ...outlineHeadingsByTabId };
     delete nextOutlines[tabId];
@@ -102,10 +123,12 @@ export function registerDocumentOpenedListener(
 export function getTabReadOnlyReason(tab: DocumentTab | undefined): ReadOnlyReason | null {
   if (!tab) return null;
   if (tab.viewerId === 'pdf') return 'pdf';
-  if (tab.isLargeText) return 'large-file';
   if (tab.viewerId === 'word' && (tab.extension === 'doc' || tab.extension === 'rtf')) {
     return 'legacy-binary';
   }
+  if (tab.viewerId === 'word' || tab.viewerId === 'excel') return 'office-readonly';
+  if (tab.isLargeText) return 'large-file';
+  if (tab.isHeuristicEncoding) return 'legacy-encoding';
   if (tab.isFileReadOnly) return 'permission-denied';
   if (tab.isUserLocked) return 'user-locked';
   return null;
@@ -151,6 +174,7 @@ export function setTabOutlineHeadings(tabId: string, headings: OutlineHeading[])
 
 export function selectTab(tabId: string): void {
   activeTabId = tabId;
+  void checkTabExternalModificationById(tabId);
 }
 
 export function createEmptyTab(): void {
@@ -247,14 +271,18 @@ export function toggleTabUserLock(): void {
   const reason = getTabReadOnlyReason(current);
   const isObjectiveReadOnly =
     reason === 'pdf' ||
+    reason === 'office-readonly' ||
     reason === 'large-file' ||
     reason === 'legacy-binary' ||
+    reason === 'legacy-encoding' ||
     reason === 'permission-denied';
   if (isObjectiveReadOnly) {
     const labelKeyMap: Record<Exclude<ReadOnlyReason, 'user-locked'>, Parameters<typeof t>[0]> = {
       pdf: 'readonly_pdf',
+      'office-readonly': 'readonly_office',
       'large-file': 'readonly_large',
       'legacy-binary': 'readonly_legacy',
+      'legacy-encoding': 'readonly_encoding',
       'permission-denied': 'readonly_permission',
     };
     showToast(t(labelKeyMap[reason]), 'error');
@@ -267,7 +295,7 @@ export function updateTabTextContentById(tabId: string, newContent: string): voi
   const target = tabs.find((tab) => tab.id === tabId);
   if (!target || isTabReadOnly(target)) return;
   target.content = newContent;
-  target.isDirty = target.content !== target.originalContent;
+  target.isDirty = isTextTabModified(target);
 }
 
 export function updateTabDirtyStateById(tabId: string, isDirty: boolean): void {
@@ -300,6 +328,15 @@ export function updateTabFilePathById(tabId: string, newPath: string): void {
   target.isFileReadOnly = false;
 }
 
+export function markTabSavedAsUtf8ById(tabId: string, newPath: string): void {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (!target) return;
+  updateTabFilePathById(tabId, newPath);
+  target.encoding = 'UTF-8';
+  target.isHeuristicEncoding = false;
+  target.isDirty = false;
+}
+
 export function updateOpenTabPathAfterRename(oldPath: string, nextPath: string): void {
   const normalizedOldPrefixSlash = `${oldPath}/`;
   const normalizedOldPrefixBackslash = `${oldPath}\\`;
@@ -324,14 +361,8 @@ export function updateOpenTabPathAfterRename(oldPath: string, nextPath: string):
 export function toggleTabLineEnding(): void {
   const current = getActiveTab();
   if (!current || current.isBinaryDocument || isTabReadOnly(current)) return;
-  if (current.lineEnding === 'CRLF') {
-    current.content = current.content.replace(/\r\n/g, '\n');
-    current.lineEnding = 'LF';
-  } else {
-    current.content = current.content.replace(/(?<!\r)\n/g, '\r\n');
-    current.lineEnding = 'CRLF';
-  }
-  current.isDirty = current.content !== current.originalContent;
+  current.lineEnding = current.lineEnding === 'CRLF' ? 'LF' : 'CRLF';
+  current.isDirty = isTextTabModified(current);
 }
 
 export async function openDocumentByPath(filePath: string): Promise<void> {
@@ -342,55 +373,85 @@ export async function openDocumentByPath(filePath: string): Promise<void> {
     return;
   }
 
-  try {
-    const extension = getFileExtension(filePath);
-    const probe = await fetchFileProbe(filePath);
-    const isBinary = BINARY_EXTENSIONS.has(extension) || probe.isBinary;
-
-    let content = '';
-    let binaryBytes: Uint8Array | null = null;
-
-    if (isBinary) {
-      binaryBytes =
-        extension === 'xlsx' || extension === 'xls' ? null : await fetchBinaryDocument(filePath);
-    } else if (!probe.isLargeText) {
-      content = await fetchTextDocument(filePath);
-    }
-
-    const loadedState: Partial<DocumentTab> = {
-      title: getFileName(filePath),
-      filePath,
-      content,
-      originalContent: content,
-      binaryBytes,
-      extension,
-      fileSizeBytes: probe.fileSizeBytes,
-      isLargeText: probe.isLargeText,
-      isBinaryDocument: isBinary,
-      isFileReadOnly: Boolean(probe.isReadOnly),
-      isUserLocked: false,
-      isDirty: false,
-      modifiedMs: probe.modifiedMs,
-      hasExternalModification: false,
-      reloadVersion: 0,
-      viewerId: getDefaultViewerId(extension),
-      lineEnding: probe.lineEnding,
-    };
-
-    const current = getActiveTab();
-    if (isBlankReusableTab(current)) {
-      Object.assign(current, loadedState);
-    } else {
-      const created = createBlankTab(loadedState);
-      tabs.push(created);
-      activeTabId = created.id;
-    }
-
-    await documentOpenedListener?.(filePath);
-  } catch (reason) {
-    const message = reason instanceof DocumentIpcError ? reason.message : String(reason);
-    showToast(`${t('error_open')}: ${message}`, 'error');
+  const inFlight = inFlightOpenByPath.get(filePath);
+  if (inFlight) {
+    await inFlight;
+    return;
   }
+
+  const reusableBlankTabId = isBlankReusableTab(getActiveTab())
+    ? (getActiveTab()?.id ?? null)
+    : null;
+
+  const openPromise = (async () => {
+    try {
+      const extension = getFileExtension(filePath);
+      const probe = await fetchFileProbe(filePath);
+      const isBinary = BINARY_EXTENSIONS.has(extension) || probe.isBinary;
+
+      let content = '';
+      let binaryBytes: Uint8Array | null = null;
+
+      if (isBinary) {
+        binaryBytes =
+          extension === 'xlsx' || extension === 'xls' ? null : await fetchBinaryDocument(filePath);
+      } else if (!probe.isLargeText) {
+        content = normalizeLineEndingsToLf(await fetchTextDocument(filePath));
+      }
+
+      const existingAfterLoad = tabs.find((tab) => tab.filePath === filePath);
+      if (existingAfterLoad) {
+        activeTabId = existingAfterLoad.id;
+        await documentOpenedListener?.(filePath);
+        return;
+      }
+
+      const loadedState: Partial<DocumentTab> = {
+        title: getFileName(filePath),
+        filePath,
+        content,
+        originalContent: content,
+        binaryBytes,
+        extension,
+        fileSizeBytes: probe.fileSizeBytes,
+        isLargeText: probe.isLargeText,
+        isBinaryDocument: isBinary,
+        isFileReadOnly: Boolean(probe.isReadOnly),
+        isUserLocked: false,
+        isDirty: false,
+        modifiedMs: probe.modifiedMs,
+        hasExternalModification: false,
+        reloadVersion: 0,
+        viewerId: getDefaultViewerId(extension),
+        lineEnding: probe.lineEnding,
+        originalLineEnding: probe.lineEnding,
+        encoding: probe.encoding || 'UTF-8',
+        isHeuristicEncoding: Boolean(probe.isHeuristicEncoding),
+      };
+
+      const reusableCandidate = reusableBlankTabId
+        ? tabs.find((tab) => tab.id === reusableBlankTabId)
+        : undefined;
+      if (isBlankReusableTab(reusableCandidate)) {
+        Object.assign(reusableCandidate, loadedState);
+        activeTabId = reusableCandidate.id;
+      } else {
+        const created = createBlankTab(loadedState);
+        tabs.push(created);
+        activeTabId = created.id;
+      }
+
+      await documentOpenedListener?.(filePath);
+    } catch (reason) {
+      const message = reason instanceof DocumentIpcError ? reason.message : String(reason);
+      showToast(`${t('error_open')}: ${message}`, 'error');
+    } finally {
+      inFlightOpenByPath.delete(filePath);
+    }
+  })();
+
+  inFlightOpenByPath.set(filePath, openPromise);
+  await openPromise;
 }
 
 export async function openDocumentViaDialog(): Promise<void> {
@@ -420,12 +481,14 @@ export async function openDroppedFiles(files: FileList | string[]): Promise<void
     const extension = getFileExtension(entry.name);
     const isBinary = BINARY_EXTENSIONS.has(extension);
     const binaryBytes = isBinary ? new Uint8Array(await entry.arrayBuffer()) : null;
-    const content = isBinary ? '' : await entry.text();
+    const rawContent = isBinary ? '' : await entry.text();
+    const detectedLineEnding = rawContent.includes('\r\n') ? 'CRLF' : 'LF';
+    const normalizedContent = normalizeLineEndingsToLf(rawContent);
 
     const created = createBlankTab({
       title: entry.name,
-      content,
-      originalContent: content,
+      content: normalizedContent,
+      originalContent: normalizedContent,
       binaryBytes,
       extension,
       fileSizeBytes: entry.size,
@@ -433,51 +496,62 @@ export async function openDroppedFiles(files: FileList | string[]): Promise<void
       isFileReadOnly: false,
       isUserLocked: false,
       viewerId: getDefaultViewerId(extension),
-      lineEnding: content.includes('\r\n') ? 'CRLF' : 'LF',
+      lineEnding: detectedLineEnding,
+      originalLineEnding: detectedLineEnding,
+      encoding: 'UTF-8',
+      isHeuristicEncoding: false,
     });
     tabs.push(created);
     activeTabId = created.id;
   }
 }
 
-export async function saveActiveTab(options?: { saveAsCopy?: boolean }): Promise<void> {
+export async function saveActiveTab(options?: { saveAs?: boolean }): Promise<void> {
   const current = getActiveTab();
   if (!current) return;
-  const saveAsCopy = options?.saveAsCopy ?? false;
+  const isSaveAs = options?.saveAs ?? false;
 
   const plugin = getViewerPlugin(current.viewerId);
-  if (!saveAsCopy && isTabReadOnly(current) && plugin.supportsEdit) {
+  if (!plugin.supportsEdit) {
+    showToast(t('read_only'), 'error');
+    return;
+  }
+  if (!isSaveAs && isTabReadOnly(current)) {
     showToast(t('read_only'), 'error');
     return;
   }
 
   const activeHandle = getActiveViewerHandle();
   if (activeHandle?.save) {
-    const handled = await activeHandle.save({ saveAsCopy });
+    const handled = await activeHandle.save({ saveAs: isSaveAs });
     if (handled) return;
   }
 
-  let targetPath = saveAsCopy ? null : current.filePath;
+  let targetPath = isSaveAs ? null : current.filePath;
   if (!targetPath) {
     const defaultName =
       current.filePath || `${toSafeFileBaseName(current.title)}.${current.extension || 'txt'}`;
     targetPath = await saveDocumentDialog({
-      title: saveAsCopy ? t('save_copy') : t('save'),
+      title: isSaveAs ? t('save_as') : t('save'),
       defaultPath: defaultName,
     });
     if (!targetPath) return;
   }
 
   try {
-    if (current.binaryBytes) {
-      await saveBinaryDocument(targetPath, current.binaryBytes);
-    } else {
-      await saveTextDocument(targetPath, current.content);
-      current.originalContent = current.content;
-    }
+    const targetEncoding =
+      isSaveAs || current.isHeuristicEncoding ? 'UTF-8' : current.encoding || 'UTF-8';
+    await saveTextDocument(targetPath, current.content, {
+      encoding: targetEncoding,
+      lineEnding: current.lineEnding,
+    });
+    current.originalContent = current.content;
+    current.originalLineEnding = current.lineEnding;
+    current.encoding = targetEncoding;
+    current.isHeuristicEncoding = false;
     updateTabFilePathById(current.id, targetPath);
     current.isDirty = false;
-    await syncTabModifiedTime(targetPath);
+    await syncTabModifiedTimeById(current.id, targetPath);
     showToast(t('saved'), 'success');
   } catch (reason) {
     if (reason instanceof DocumentIpcError && reason.code === 'FILE_LOCKED') {
@@ -489,8 +563,15 @@ export async function saveActiveTab(options?: { saveAsCopy?: boolean }): Promise
 }
 
 export async function detachTabToNewWindow(tab: DocumentTab): Promise<void> {
+  if (!tab.filePath) return;
+
+  if (tab.isDirty) {
+    const confirmed = await confirmActionDialog(t('detach_dirty_prompt'), t('unsaved'));
+    if (!confirmed) return;
+  }
+
   await openDocumentWindow({ initialPath: tab.filePath });
-  if (tab.filePath && tabs.length > 1) {
+  if (tabs.length > 1) {
     tabs = tabs.filter((entry) => entry.id !== tab.id);
     removeTabAuxiliaryState(tab.id);
     if (activeTabId === tab.id) {
@@ -511,23 +592,30 @@ export async function restoreSessionTabs(): Promise<void> {
   }
 }
 
-export async function syncTabModifiedTime(filePath?: string): Promise<void> {
-  const current = getActiveTab();
-  if (!current) return;
-  const resolvedPath = filePath || current.filePath;
+export async function syncTabModifiedTimeById(
+  tabId: string,
+  filePath?: string,
+): Promise<void> {
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (!target) return;
+  const resolvedPath = filePath || target.filePath;
   if (!resolvedPath) return;
 
   try {
-    current.modifiedMs = await fetchFileMtime(resolvedPath);
-    current.hasExternalModification = false;
+    target.modifiedMs = await fetchFileMtime(resolvedPath);
+    target.hasExternalModification = false;
   } catch {
     // Keep existing timestamp if mtime query is unavailable.
   }
 }
 
-async function applyDiskReloadToTab(targetTab: DocumentTab): Promise<void> {
-  if (!targetTab.filePath) return;
+async function applyDiskReloadToTab(
+  targetTab: DocumentTab,
+  options?: { skipIfDirty?: boolean },
+): Promise<boolean> {
+  if (!targetTab.filePath) return false;
   const filePath = targetTab.filePath;
+  const expectedReloadVersion = targetTab.reloadVersion;
   const extension = getFileExtension(filePath);
   const probe = await fetchFileProbe(filePath);
   const isBinary = BINARY_EXTENSIONS.has(extension) || probe.isBinary;
@@ -538,9 +626,17 @@ async function applyDiskReloadToTab(targetTab: DocumentTab): Promise<void> {
     binaryBytes =
       extension === 'xlsx' || extension === 'xls' ? null : await fetchBinaryDocument(filePath);
   } else if (!probe.isLargeText) {
-    content = await fetchTextDocument(filePath);
+    content = normalizeLineEndingsToLf(await fetchTextDocument(filePath));
   }
 
+  if (targetTab.filePath !== filePath || targetTab.reloadVersion !== expectedReloadVersion) {
+    return false;
+  }
+  if (options?.skipIfDirty && targetTab.isDirty) {
+    return false;
+  }
+
+  deleteCsvDraft(targetTab.id);
   targetTab.content = content;
   targetTab.originalContent = content;
   targetTab.binaryBytes = binaryBytes;
@@ -549,39 +645,64 @@ async function applyDiskReloadToTab(targetTab: DocumentTab): Promise<void> {
   targetTab.isBinaryDocument = isBinary;
   targetTab.isFileReadOnly = Boolean(probe.isReadOnly);
   targetTab.lineEnding = probe.lineEnding;
+  targetTab.originalLineEnding = probe.lineEnding;
+  targetTab.encoding = probe.encoding || 'UTF-8';
+  targetTab.isHeuristicEncoding = Boolean(probe.isHeuristicEncoding);
   targetTab.modifiedMs = probe.modifiedMs;
   targetTab.isDirty = false;
   targetTab.hasExternalModification = false;
   targetTab.reloadVersion += 1;
+  return true;
 }
 
-export async function checkActiveTabExternalModification(): Promise<void> {
-  if (isCheckingExternalChange) return;
-  const current = getActiveTab();
-  if (!current?.filePath || current.modifiedMs <= 0) return;
+export async function checkTabExternalModificationById(tabId: string): Promise<void> {
+  if (checkingExternalTabIds.has(tabId)) return;
+  const target = tabs.find((tab) => tab.id === tabId);
+  if (!target?.filePath || target.modifiedMs <= 0) return;
 
-  isCheckingExternalChange = true;
+  const expectedPath = target.filePath;
+  const expectedReloadVersion = target.reloadVersion;
+  checkingExternalTabIds.add(tabId);
   try {
-    const diskMtime = await fetchFileMtime(current.filePath);
-    if (diskMtime <= 0 || diskMtime === current.modifiedMs) return;
+    const diskMtime = await fetchFileMtime(expectedPath);
+    if (diskMtime <= 0 || diskMtime === target.modifiedMs) return;
 
-    if (current.isDirty) {
-      current.hasExternalModification = true;
+    const liveTarget = tabs.find((tab) => tab.id === tabId);
+    if (!liveTarget || liveTarget.filePath !== expectedPath) return;
+    if (liveTarget.reloadVersion !== expectedReloadVersion) return;
+
+    if (liveTarget.isDirty) {
+      liveTarget.hasExternalModification = true;
       return;
     }
 
-    await applyDiskReloadToTab(current);
-    showToast(t('external_change_synced'), 'success');
+    const didReload = await applyDiskReloadToTab(liveTarget, { skipIfDirty: true });
+    if (didReload) {
+      showToast(t('external_change_synced'), 'success');
+    } else {
+      liveTarget.hasExternalModification = true;
+    }
   } catch {
     // Ignore transient disk polling failures when switching windows.
   } finally {
-    isCheckingExternalChange = false;
+    checkingExternalTabIds.delete(tabId);
   }
+}
+
+export async function checkActiveTabExternalModification(): Promise<void> {
+  const current = getActiveTab();
+  if (!current) return;
+  await checkTabExternalModificationById(current.id);
 }
 
 export async function reloadActiveTabFromDisk(): Promise<void> {
   const current = getActiveTab();
   if (!current?.filePath) return;
+
+  if (current.isDirty) {
+    const confirmed = await confirmActionDialog(t('reload_dirty_prompt'), t('unsaved'));
+    if (!confirmed) return;
+  }
 
   try {
     await applyDiskReloadToTab(current);

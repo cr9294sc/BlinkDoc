@@ -2,21 +2,13 @@
   import { onDestroy, untrack } from 'svelte';
   import Columns3 from '@lucide/svelte/icons/columns-3';
   import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Printer from '@lucide/svelte/icons/printer';
   import Search from '@lucide/svelte/icons/search';
-  import Share from '@lucide/svelte/icons/share';
-  import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
   import { handoffToDefaultAppAndClose } from '$lib/services/handoff';
-  import {
-    DocumentIpcError,
-    patchXlsxCells,
-    queryExcelPage,
-    queryExcelSheets,
-    saveDocumentDialog,
-  } from '$lib/services/ipc';
-  import { syncTabModifiedTime } from '$lib/state/tabs.svelte';
-  import type { CellPatch, TabularPage, XlsxCellEdit } from '$lib/types/document';
+  import { queryExcelPage, queryExcelSheets } from '$lib/services/ipc';
+  import type { TabularPage } from '$lib/types/document';
   import type { ViewerProps } from '$lib/types/viewer';
   import ContextToolbar from '../shared/ContextToolbar.svelte';
   import VirtualTable from '../shared/VirtualTable.svelte';
@@ -25,14 +17,12 @@
   const EXCEL_PAGE_SIZE = 200;
   const ICON_STROKE = 1.85;
 
+  const EMPTY_PATCH_MAP = new Map<string, string>();
+
   let {
     tab,
-    isReadOnly,
     onRegisterHandle,
-    onDirtyChange,
-    onFilePathChange,
-    onNotify,
-    onOpenExport,
+    onPrintDocument,
   }: ViewerProps = $props();
 
   let sheetNames = $state<string[]>([]);
@@ -43,18 +33,14 @@
   let isLoading = $state(true);
   let isAutoFitEnabled = $state(false);
   let errorMessage = $state<string | null>(null);
-  let sheetPatches = $state<Map<string, Map<string, string>>>(new Map());
-  let sheetOrigins = new Map<string, { startRow: number; startCol: number }>();
   let searchInputEl = $state<HTMLInputElement | null>(null);
 
   const runWorkbookLoad = createLatestOnly();
   let lastSourceKey = '';
 
-  let activePatchedCells = $derived(sheetPatches.get(activeSheet) ?? new Map<string, string>());
   let totalPages = $derived(
     currentPage ? Math.max(1, Math.ceil(currentPage.totalMatchedRows / currentPage.pageSize)) : 1,
   );
-  let isPatchableXlsx = $derived(tab.extension === 'xlsx' || tab.extension === 'xlsm');
 
   async function initializeWorkbook(): Promise<void> {
     if (!tab.filePath) {
@@ -63,6 +49,7 @@
       return;
     }
 
+    let wasAborted = false;
     isLoading = true;
     errorMessage = null;
     try {
@@ -72,16 +59,21 @@
       pageIndex = 1;
       await refreshExcelPage();
     } catch (reason) {
-      if (!isAbortError(reason)) {
+      if (isAbortError(reason)) {
+        wasAborted = true;
+      } else {
         errorMessage = String(reason);
       }
     } finally {
-      isLoading = false;
+      if (!wasAborted) {
+        isLoading = false;
+      }
     }
   }
 
   async function refreshExcelPage(): Promise<void> {
     if (!tab.filePath || !activeSheet) return;
+    let wasAborted = false;
     isLoading = true;
     try {
       const page = await runWorkbookLoad(async () =>
@@ -93,103 +85,24 @@
           pageSize: EXCEL_PAGE_SIZE,
         }),
       );
-      sheetOrigins.set(activeSheet, {
-        startRow: page.sheetStartRow ?? 1,
-        startCol: page.sheetStartCol ?? 1,
-      });
       currentPage = page;
     } catch (reason) {
-      if (!isAbortError(reason)) {
+      if (isAbortError(reason)) {
+        wasAborted = true;
+      } else {
         errorMessage = String(reason);
       }
     } finally {
-      isLoading = false;
-    }
-  }
-
-  function handleCellCommit(patch: CellPatch): void {
-    if (!activeSheet || isReadOnly) return;
-    if (!isPatchableXlsx) {
-      onNotify(t('excel_legacy_save_hint'), 'error');
-      return;
-    }
-    const nextSheets = new Map(sheetPatches);
-    const nextSheetMap = new Map(nextSheets.get(activeSheet) ?? []);
-    nextSheetMap.set(`${patch.rowIndex}:${patch.colIndex}`, patch.value);
-    nextSheets.set(activeSheet, nextSheetMap);
-    sheetPatches = nextSheets;
-    onDirtyChange(true);
-  }
-
-  function buildXlsxEdits(): XlsxCellEdit[] {
-    const edits: XlsxCellEdit[] = [];
-    for (const [sheetName, cellMap] of sheetPatches.entries()) {
-      const origin = sheetOrigins.get(sheetName) ?? { startRow: 1, startCol: 1 };
-      for (const [key, value] of cellMap.entries()) {
-        const [origRowStr, colIdxStr] = key.split(':');
-        const origRow = Number(origRowStr);
-        const colIdx = Number(colIdxStr);
-        edits.push({
-          sheetName,
-          row: origin.startRow + origRow,
-          col: origin.startCol + colIdx,
-          value,
-        });
+      if (!wasAborted) {
+        isLoading = false;
       }
     }
-    return edits;
-  }
-
-  async function saveExcelWorkbook(options?: { saveAsCopy?: boolean }): Promise<boolean> {
-    if (!tab.filePath) return false;
-    if (!isPatchableXlsx) {
-      onNotify(t('excel_legacy_save_hint'), 'error');
-      return true;
-    }
-    const saveAsCopy = options?.saveAsCopy ?? false;
-
-    try {
-      let targetPath = !saveAsCopy ? tab.filePath : null;
-      if (!targetPath) {
-        targetPath = await saveDocumentDialog({
-          title: saveAsCopy ? t('save_copy') : t('save'),
-          defaultPath: `${toSafeFileBaseName(tab.title)}${saveAsCopy ? '_copy' : ''}.xlsx`,
-          filters: [{ name: 'Excel Workbook (*.xlsx)', extensions: ['xlsx'] }],
-        });
-        if (!targetPath) return true;
-      }
-
-      const edits = buildXlsxEdits();
-      await patchXlsxCells({
-        sourcePath: tab.filePath,
-        targetPath: targetPath === tab.filePath ? null : targetPath,
-        edits,
-      });
-
-      sheetPatches = new Map();
-      onDirtyChange(false);
-      if (targetPath !== tab.filePath) {
-        onFilePathChange(targetPath);
-      }
-      await syncTabModifiedTime(targetPath);
-      onNotify(t('saved'), 'success');
-      await refreshExcelPage();
-    } catch (reason) {
-      if (reason instanceof DocumentIpcError && reason.code === 'FILE_LOCKED') {
-        onNotify(t('error_locked'), 'error');
-      } else {
-        onNotify(`${t('error_save')}: ${String(reason)}`, 'error');
-      }
-    }
-    return true;
   }
 
   $effect(() => {
     const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.filePath ?? ''}`;
     if (sourceKey !== lastSourceKey) {
       lastSourceKey = sourceKey;
-      sheetPatches = new Map();
-      sheetOrigins.clear();
       untrack(() => initializeWorkbook());
     }
   });
@@ -200,12 +113,11 @@
         searchInputEl?.focus();
         searchInputEl?.select();
       },
-      save: (options) => saveExcelWorkbook(options),
       getExportHtml: () =>
         buildExcelExportHtml({
           sheetName: activeSheet,
           page: currentPage,
-          patchedCells: activePatchedCells,
+          patchedCells: EMPTY_PATCH_MAP,
         }),
       getPlainText: () => toExcelPlainText(currentPage),
     });
@@ -276,14 +188,14 @@
 
     {#snippet right()}
       <div class="toolbar-group">
-        {#if onOpenExport}
+        {#if onPrintDocument}
           <button
             class="toolbar-pill"
-            onclick={() => onOpenExport?.()}
-            title={t('export')}
+            onclick={() => onPrintDocument?.()}
+            title={t('print')}
           >
-            <Share size={13} strokeWidth={ICON_STROKE} />
-            <span>{t('export')}</span>
+            <Printer size={13} strokeWidth={ICON_STROKE} />
+            <span>{t('print')}</span>
           </button>
         {/if}
         {#if tab.filePath}
@@ -307,10 +219,8 @@
     <VirtualTable
       headers={currentPage.headers}
       rows={currentPage.rows}
-      isEditable={!isReadOnly && isPatchableXlsx}
+      isEditable={false}
       {isAutoFitEnabled}
-      patchedCells={activePatchedCells}
-      onCellCommit={handleCellCommit}
     />
   {:else if isLoading}
     <div class="state-message">{t('loading_doc')}</div>

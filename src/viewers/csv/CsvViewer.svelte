@@ -2,8 +2,8 @@
   import { onDestroy, untrack } from 'svelte';
   import Columns3 from '@lucide/svelte/icons/columns-3';
   import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Printer from '@lucide/svelte/icons/printer';
   import Search from '@lucide/svelte/icons/search';
-  import Share from '@lucide/svelte/icons/share';
   import { toSafeFileBaseName } from '$lib/common/file-path';
   import { createLatestOnly, isAbortError } from '$lib/common/latest-only';
   import { t } from '$lib/i18n/index.svelte';
@@ -14,13 +14,20 @@
     DocumentIpcError,
     queryCsvPage,
     saveDocumentDialog,
+    saveTextDocument,
   } from '$lib/services/ipc';
-  import { syncTabModifiedTime } from '$lib/state/tabs.svelte';
+  import {
+    clearCsvDraftPatches,
+    getCsvDraft,
+    recordCsvCellPatch,
+    updateCsvDraftView,
+  } from '$lib/state/csv-drafts';
+  import { markTabSavedAsUtf8ById, syncTabModifiedTimeById } from '$lib/state/tabs.svelte';
   import type { CellPatch, TabularPage } from '$lib/types/document';
   import type { ViewerProps } from '$lib/types/viewer';
   import ContextToolbar from '../shared/ContextToolbar.svelte';
   import VirtualTable from '../shared/VirtualTable.svelte';
-  import { buildInMemoryCsvPage } from './csv-fallback';
+  import { buildInMemoryCsvPage, serializePatchedInMemoryCsv } from './csv-fallback';
 
   const CSV_PAGE_SIZE = 200;
   const ICON_STROKE = 1.85;
@@ -30,9 +37,8 @@
     isReadOnly,
     onRegisterHandle,
     onDirtyChange,
-    onFilePathChange,
     onNotify,
-    onOpenExport,
+    onPrintDocument,
   }: ViewerProps = $props();
 
   let currentPage = $state<TabularPage | null>(null);
@@ -40,8 +46,9 @@
   let searchQuery = $state('');
   let isLoading = $state(false);
   let isAutoFitEnabled = $state(false);
-  let pendingPatches = $state<Map<string, string>>(new Map());
+  let patchedCellsSnapshot = $state<ReadonlyMap<string, string>>(new Map());
   let searchInputEl = $state<HTMLInputElement | null>(null);
+  let virtualTableRef = $state<{ flushActiveEdit?: () => void } | null>(null);
 
   const runCsvQuery = createLatestOnly();
   let lastSourceKey = '';
@@ -51,6 +58,7 @@
   );
 
   async function refreshCsvPage(): Promise<void> {
+    let wasAborted = false;
     isLoading = true;
     try {
       if (tab.filePath) {
@@ -72,49 +80,104 @@
         });
       }
     } catch (reason) {
-      if (!isAbortError(reason)) {
+      if (isAbortError(reason)) {
+        wasAborted = true;
+      } else {
         onNotify(String(reason), 'error');
       }
     } finally {
-      isLoading = false;
+      if (!wasAborted) {
+        isLoading = false;
+      }
     }
   }
 
-  function handleCellCommit(patch: CellPatch): void {
-    const nextPatches = new Map(pendingPatches);
-    nextPatches.set(`${patch.rowIndex}:${patch.colIndex}`, patch.value);
-    pendingPatches = nextPatches;
-    onDirtyChange(true);
+  function syncDraftSnapshot(tabId: string): void {
+    const draft = getCsvDraft(tabId);
+    patchedCellsSnapshot = new Map(draft.pendingPatches);
   }
 
-  async function saveCsvEdits(options?: { saveAsCopy?: boolean }): Promise<boolean> {
+  function handleCellCommit(edit: {
+    rowIndex: number;
+    colIndex: number;
+    originalValue: string;
+    value: string;
+  }): void {
+    const hasPending = recordCsvCellPatch(tab.id, {
+      rowIndex: edit.rowIndex,
+      colIndex: edit.colIndex,
+      baselineValue: edit.originalValue,
+      nextValue: edit.value,
+    });
+    syncDraftSnapshot(tab.id);
+    onDirtyChange(hasPending);
+  }
+
+  async function saveCsvEdits(options?: { saveAs?: boolean }): Promise<boolean> {
+    virtualTableRef?.flushActiveEdit?.();
+    const isSaveAs = options?.saveAs ?? false;
+    const draft = getCsvDraft(tab.id);
+    const patchList: CellPatch[] = Array.from(draft.pendingPatches.entries()).map(([key, value]) => {
+      const [rowStr, colStr] = key.split(':');
+      return { rowIndex: Number(rowStr), colIndex: Number(colStr), value };
+    });
+
     if (!tab.filePath) {
-      return false;
-    }
-    let targetPath = tab.filePath;
-    if (options?.saveAsCopy) {
       const chosen = await saveDocumentDialog({
-        title: t('save_copy'),
-        defaultPath: `${toSafeFileBaseName(tab.title)}_copy.${tab.extension || 'csv'}`,
+        title: isSaveAs ? t('save_as') : t('save'),
+        defaultPath: `${toSafeFileBaseName(tab.title)}.${tab.extension || 'csv'}`,
+        filters: [{ name: 'Delimited Text', extensions: ['csv', 'tsv'] }],
+      });
+      if (!chosen) return true;
+
+      try {
+        const serialized = serializePatchedInMemoryCsv({
+          text: tab.content,
+          isTsv: tab.extension === 'tsv',
+          targetIsTsv: chosen.toLowerCase().endsWith('.tsv'),
+          patches: patchList,
+        });
+        await saveTextDocument(chosen, serialized, {
+          encoding: 'UTF-8',
+          lineEnding: tab.lineEnding,
+        });
+        clearCsvDraftPatches(tab.id);
+        syncDraftSnapshot(tab.id);
+        markTabSavedAsUtf8ById(tab.id, chosen);
+        await syncTabModifiedTimeById(tab.id, chosen);
+        onNotify(t('saved'), 'success');
+        await refreshCsvPage();
+      } catch (reason) {
+        if (reason instanceof DocumentIpcError && reason.code === 'FILE_LOCKED') {
+          onNotify(t('error_locked'), 'error');
+        } else {
+          onNotify(`${t('error_save')}: ${String(reason)}`, 'error');
+        }
+      }
+      return true;
+    }
+
+    let targetPath = tab.filePath;
+    if (isSaveAs) {
+      const chosen = await saveDocumentDialog({
+        title: t('save_as'),
+        defaultPath: `${toSafeFileBaseName(tab.title)}.${tab.extension || 'csv'}`,
         filters: [{ name: 'Delimited Text', extensions: ['csv', 'tsv'] }],
       });
       if (!chosen) return true;
       targetPath = chosen;
     }
 
-    const patchList: CellPatch[] = Array.from(pendingPatches.entries()).map(([key, value]) => {
-      const [rowStr, colStr] = key.split(':');
-      return { rowIndex: Number(rowStr), colIndex: Number(colStr), value };
-    });
-
     try {
       await applyCsvPatches({ sourcePath: tab.filePath, targetPath, patches: patchList });
-      pendingPatches = new Map();
-      if (targetPath !== tab.filePath) {
-        onFilePathChange(targetPath);
+      clearCsvDraftPatches(tab.id);
+      syncDraftSnapshot(tab.id);
+      if (targetPath !== tab.filePath || tab.isHeuristicEncoding) {
+        markTabSavedAsUtf8ById(tab.id, targetPath);
+      } else {
+        onDirtyChange(false);
       }
-      onDirtyChange(false);
-      await syncTabModifiedTime(targetPath);
+      await syncTabModifiedTimeById(tab.id, targetPath);
       onNotify(t('saved'), 'success');
       await refreshCsvPage();
     } catch (reason) {
@@ -134,7 +197,7 @@
       .map((row) => {
         const cells = row.cells
           .map((cell, colIdx) => {
-            const patched = pendingPatches.get(`${row.rowIndex}:${colIdx}`) ?? cell;
+            const patched = patchedCellsSnapshot.get(`${row.rowIndex}:${colIdx}`) ?? cell;
             return `<td>${escapeHtml(patched)}</td>`;
           })
           .join('');
@@ -155,8 +218,10 @@
     const sourceKey = `${tab.id}:${tab.reloadVersion}:${tab.filePath ?? ''}:${tab.content.length}`;
     if (sourceKey !== lastSourceKey) {
       lastSourceKey = sourceKey;
-      pageIndex = 1;
-      pendingPatches = new Map();
+      const draft = getCsvDraft(tab.id);
+      pageIndex = draft.pageIndex;
+      searchQuery = draft.searchQuery;
+      patchedCellsSnapshot = new Map(draft.pendingPatches);
       untrack(() => refreshCsvPage());
     }
   });
@@ -203,6 +268,7 @@
             oninput={(event) => {
               searchQuery = event.currentTarget.value;
               pageIndex = 1;
+              updateCsvDraftView(tab.id, { pageIndex, searchQuery });
               refreshCsvPage();
             }}
           />
@@ -215,6 +281,7 @@
             disabled={pageIndex <= 1 || isLoading}
             onclick={() => {
               pageIndex = Math.max(1, pageIndex - 1);
+              updateCsvDraftView(tab.id, { pageIndex });
               refreshCsvPage();
             }}
           >
@@ -226,6 +293,7 @@
             disabled={pageIndex >= totalPages || isLoading}
             onclick={() => {
               pageIndex = Math.min(totalPages, pageIndex + 1);
+              updateCsvDraftView(tab.id, { pageIndex });
               refreshCsvPage();
             }}
           >
@@ -248,10 +316,10 @@
 
     {#snippet right()}
       <div class="toolbar-group">
-        {#if onOpenExport}
-          <button class="toolbar-pill" onclick={() => onOpenExport?.()} title={t('export')}>
-            <Share size={13} strokeWidth={ICON_STROKE} />
-            <span>{t('export')}</span>
+        {#if onPrintDocument}
+          <button class="toolbar-pill" onclick={() => onPrintDocument?.()} title={t('print')}>
+            <Printer size={13} strokeWidth={ICON_STROKE} />
+            <span>{t('print')}</span>
           </button>
         {/if}
         {#if tab.filePath}
@@ -271,11 +339,12 @@
 
   {#if currentPage}
     <VirtualTable
+      bind:this={virtualTableRef}
       headers={currentPage.headers}
       rows={currentPage.rows}
       isEditable={!isReadOnly}
       {isAutoFitEnabled}
-      patchedCells={pendingPatches}
+      patchedCells={patchedCellsSnapshot}
       onCellCommit={handleCellCommit}
     />
   {/if}
